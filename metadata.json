@@ -1,0 +1,6 @@
+{
+  "name": "LexiPipe — Quy trình Google Sheet, Notion & Anki",
+  "description": "Công cụ quản lý và thực hành quy trình học từ vựng theo ngữ cảnh từ Google Sheet Quick Capture, Notion Article Hub đến Anki 2 vòng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

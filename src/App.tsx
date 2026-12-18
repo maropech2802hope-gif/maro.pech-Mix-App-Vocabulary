@@ -1,0 +1,604 @@
+import { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  BookMarked,
+  CheckCircle2,
+  Folder,
+  Layers,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
+import {
+  INITIAL_BRIDGE_CONFIG,
+  INITIAL_CHUNKS,
+  INITIAL_FOLDERS,
+  INITIAL_SETTINGS,
+} from './data/seedGigData';
+import { getResolvedPalette } from './data/themes';
+import { TRANSLATIONS } from './i18n/translations';
+import {
+  AppSettings,
+  AppTab,
+  BridgeConfig,
+  ChunkItem,
+  KindleParsedCandidate,
+  SrsRating,
+  VocabFolder,
+} from './types/vocab';
+import { WordShelfView } from './components/WordShelfView';
+import { FoldersPageView } from './components/FoldersPageView';
+import { ChunkPracticeView } from './components/ChunkPracticeView';
+import { ProgressCalendarView } from './components/ProgressCalendarView';
+import { PlatformBridgeView } from './components/PlatformBridgeView';
+import { SettingsModal } from './components/SettingsModal';
+import { useOnlineStatus } from './hooks/usePWAInstall';
+import { idbGet, idbSet } from './utils/storage';
+
+const STORAGE_KEYS = {
+  folders: 'maropech_folders_v2',
+  chunks: 'maropech_chunks_v2',
+  config: 'maropech_config_v2',
+  settings: 'maropech_settings_v2',
+};
+
+function loadStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>('shelf');
+  const [practiceFocusId, setPracticeFocusId] = useState<string | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const isOnline = useOnlineStatus();
+
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  const [folders, setFolders] = useState<VocabFolder[]>(() =>
+    loadStorage(STORAGE_KEYS.folders, INITIAL_FOLDERS)
+  );
+  const [chunks, setChunks] = useState<ChunkItem[]>(() =>
+    loadStorage(STORAGE_KEYS.chunks, INITIAL_CHUNKS)
+  );
+  const [config, setConfig] = useState<BridgeConfig>(() =>
+    loadStorage(STORAGE_KEYS.config, INITIAL_BRIDGE_CONFIG)
+  );
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...INITIAL_SETTINGS,
+    ...loadStorage<Partial<AppSettings>>(STORAGE_KEYS.settings, INITIAL_SETTINGS),
+  }));
+
+  // Hydrate from high-capacity IndexedDB on mount (migrating existing localStorage smoothly)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [idbFolders, idbChunks, idbConfig, idbSettings] = await Promise.all([
+        idbGet<VocabFolder[]>(STORAGE_KEYS.folders),
+        idbGet<ChunkItem[]>(STORAGE_KEYS.chunks),
+        idbGet<BridgeConfig>(STORAGE_KEYS.config),
+        idbGet<AppSettings>(STORAGE_KEYS.settings),
+      ]);
+      if (!active) return;
+      if (idbFolders) setFolders(idbFolders);
+      if (idbChunks) setChunks(idbChunks);
+      if (idbConfig) setConfig(idbConfig);
+      if (idbSettings) setSettings({ ...INITIAL_SETTINGS, ...idbSettings });
+      setIsHydrated(true);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    void idbSet(STORAGE_KEYS.folders, folders);
+    try {
+      localStorage.setItem(STORAGE_KEYS.folders, JSON.stringify(folders));
+    } catch {
+      // IndexedDB holds full data even if localStorage reaches quota
+    }
+  }, [folders, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    void idbSet(STORAGE_KEYS.chunks, chunks);
+    try {
+      localStorage.setItem(STORAGE_KEYS.chunks, JSON.stringify(chunks));
+    } catch {
+      // IndexedDB holds full data even if localStorage reaches quota
+    }
+  }, [chunks, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    void idbSet(STORAGE_KEYS.config, config);
+    try {
+      localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(config));
+    } catch {
+      // ignore
+    }
+  }, [config, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    void idbSet(STORAGE_KEYS.settings, settings);
+    try {
+      localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+    } catch {
+      // ignore
+    }
+  }, [settings, isHydrated]);
+
+  const hasCustomBg = Boolean(settings.customBgUrl?.trim());
+  const [detectedBgDark, setDetectedBgDark] = useState(false);
+
+  useEffect(() => {
+    const url = settings.customBgUrl?.trim();
+    if (!url) {
+      setDetectedBgDark(false);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    if (!url.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const w = 32;
+        const h = 16;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        // Sample the upper band where unboxed page headings appear
+        const srcH = Math.max(1, Math.round(img.height * 0.4));
+        ctx.drawImage(img, 0, 0, img.width, srcH, 0, 0, w, h);
+        const { data } = ctx.getImageData(0, 0, w, h);
+        let totalLum = 0;
+        const pixels = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) {
+          totalLum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+        }
+        const avgLum = totalLum / Math.max(1, pixels);
+        setDetectedBgDark(avgLum < 140);
+      } catch {
+        setDetectedBgDark(false);
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) setDetectedBgDark(false);
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.customBgUrl]);
+
+  const useWhiteCanvasInk =
+    hasCustomBg && settings.customBgTextTone === 'white'
+      ? true
+      : hasCustomBg && settings.customBgTextTone === 'dark'
+      ? false
+      : settings.colorMode === 'dark' || (hasCustomBg && detectedBgDark);
+
+  const palette = getResolvedPalette(
+    settings.theme,
+    settings.colorMode,
+    hasCustomBg,
+    useWhiteCanvasInk
+  );
+  const t = TRANSLATIONS[settings.language];
+
+  const handleCreateFolder = (folder: Omit<VocabFolder, 'id'>) => {
+    const newFolder: VocabFolder = {
+      ...folder,
+      id: `folder-${Date.now()}`,
+    };
+    setFolders((prev) => [...prev, newFolder]);
+  };
+
+  const handleUpdateFolder = (updated: VocabFolder) => {
+    setFolders((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+    setChunks((prev) =>
+      prev.map((c) => (c.folderId === updated.id ? { ...c, topic: updated.name } : c))
+    );
+  };
+
+  const handleReorderFolders = (fromIndex: number, toIndex: number) => {
+    setFolders((prev) => {
+      if (
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex >= prev.length ||
+        fromIndex === toIndex
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
+
+  const handleAddChunk = (
+    item: Omit<ChunkItem, 'id' | 'dateKey' | 'syncedToSheet' | 'exportedToAnki' | 'practicedCount'>,
+    newFolderName?: string
+  ) => {
+    let targetFolderId = item.folderId;
+    if (item.folderId === '__new__' && newFolderName) {
+      const createdId = `folder-${Date.now()}`;
+      const newFolder: VocabFolder = {
+        id: createdId,
+        name: newFolderName,
+        tag: 'General',
+        description: newFolderName,
+        accentHex: palette.spineColors[folders.length % palette.spineColors.length],
+        pattern: 'stripes',
+      };
+      setFolders((prev) => [...prev, newFolder]);
+      targetFolderId = createdId;
+    }
+
+    const newItem: ChunkItem = {
+      ...item,
+      folderId: targetFolderId,
+      id: `chunk-${Date.now()}`,
+      dateKey: '2026-12-17',
+      syncedToSheet: false,
+      exportedToAnki: false,
+      practicedCount: 0,
+      ratingHistory: { again: 0, hard: 0, good: 0, easy: 0 },
+    };
+    setChunks((prev) => [newItem, ...prev]);
+  };
+
+  const handleDeleteChunk = (id: string) => {
+    setChunks((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handlePracticeChunk = (id: string) => {
+    setPracticeFocusId(id);
+    setActiveTab('practice');
+  };
+
+  const handleRatePractice = (id: string, rating: SrsRating) => {
+    setChunks((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const prevHist = c.ratingHistory ?? { again: 0, hard: 0, good: 0, easy: 0 };
+        return {
+          ...c,
+          practicedCount: c.practicedCount + 1,
+          lastRating: rating,
+          ratingHistory: {
+            ...prevHist,
+            [rating]: (prevHist[rating] ?? 0) + 1,
+          },
+        };
+      })
+    );
+  };
+
+  const handleMarkAllSyncedSheet = () => {
+    setChunks((prev) => prev.map((c) => ({ ...c, syncedToSheet: true })));
+  };
+
+  const handleMarkAllExportedAnki = () => {
+    setChunks((prev) => prev.map((c) => ({ ...c, exportedToAnki: true })));
+  };
+
+  const handleMarkFlaggedExportedNotion = () => {
+    setChunks((prev) =>
+      prev.map((c) => (c.needsNotion ? { ...c, exportedToNotion: true } : c))
+    );
+  };
+
+  const handleMarkSingleExportedAnki = (id: string) => {
+    setChunks((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, exportedToAnki: true } : c))
+    );
+  };
+
+  const handleImportFromSheet = (rows: ChunkItem[]) => {
+    setChunks((prev) => {
+      const existingKeys = new Set(prev.map((p) => p.chunk.toLowerCase()));
+      const fresh = rows.filter((r) => !existingKeys.has(r.chunk.toLowerCase()));
+      return [...fresh, ...prev];
+    });
+  };
+
+  const handleImportKindleBatch = (items: KindleParsedCandidate[]) => {
+    const nextFolders = [...folders];
+    const folderLookup = new Map<string, string>();
+    for (const f of nextFolders) {
+      folderLookup.set(f.name.trim().toLowerCase(), f.id);
+    }
+
+    const newChunks: ChunkItem[] = items.map((item, idx) => {
+      const bookKey = item.bookTitle.trim().toLowerCase();
+      let folderId = folderLookup.get(bookKey);
+      if (!folderId) {
+        folderId = `folder-kindle-${Date.now()}-${idx}`;
+        const newFolder: VocabFolder = {
+          id: folderId,
+          name: item.bookTitle.trim(),
+          tag: 'Kindle Books',
+          description: item.author ? `Kindle · ${item.author}` : 'Kindle Vocabulary & Highlights',
+          accentHex: palette.spineColors[nextFolders.length % palette.spineColors.length],
+          pattern: 'dots',
+        };
+        nextFolders.push(newFolder);
+        folderLookup.set(bookKey, folderId);
+      }
+
+      return {
+        id: `chunk-kindle-${Date.now()}-${idx}`,
+        folderId,
+        chunk: item.chunk,
+        contextBefore: item.contextBefore,
+        contextAfter: item.contextAfter,
+        meaning: item.meaning,
+        usageNote: item.needsNotion
+          ? `${item.bookTitle} · ${item.notionReason ?? 'Notion review'}`
+          : `${item.bookTitle} · Kindle`,
+        topic: item.bookTitle,
+        sourceLabel: 'Kindle',
+        pass: item.pass,
+        distractors: ['routine phrase', 'common idiom', 'brief note'],
+        colorHex: palette.accent,
+        dateKey: item.dateKey,
+        syncedToSheet: false,
+        exportedToAnki: false,
+        exportedToNotion: false,
+        needsNotion: item.needsNotion,
+        notionReason: item.notionReason,
+        kindleBook: item.bookTitle,
+        practicedCount: 0,
+        ratingHistory: { again: 0, hard: 0, good: 0, easy: 0 },
+      };
+    });
+
+    setFolders(nextFolders);
+    setChunks((prev) => [...newChunks, ...prev]);
+  };
+
+  const handleResetSample = () => {
+    setFolders(INITIAL_FOLDERS);
+    setChunks(INITIAL_CHUNKS);
+    setPracticeFocusId(null);
+  };
+
+  return (
+    <div
+      style={{
+        backgroundColor: palette.bgCanvas,
+        color: palette.inkPrimary,
+        backgroundImage: hasCustomBg ? `url("${settings.customBgUrl}")` : undefined,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundAttachment: 'fixed',
+      }}
+      className="min-h-screen pb-24 md:pb-10 transition-colors relative"
+    >
+      {hasCustomBg && settings.customBgMode === 'frosted' && (
+        <div
+          aria-hidden="true"
+          style={{
+            backgroundColor: palette.isDark
+              ? 'rgba(12, 12, 10, 0.52)'
+              : 'rgba(250, 247, 240, 0.35)',
+          }}
+          className="fixed inset-0 pointer-events-none z-0 backdrop-blur-[2px]"
+        />
+      )}
+      <div className="relative z-10">
+      {/* Top Bar Contract: 3 zones separated by gap-8 */}
+      <header
+        style={{
+          backgroundColor: hasCustomBg
+            ? palette.bgSurface
+            : `${palette.bgCanvas}F2`,
+          borderColor: palette.border,
+        }}
+        className="sticky top-0 z-30 border-b backdrop-blur-md"
+      >
+        <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center justify-between gap-8 px-4 sm:px-8 lg:px-10">
+          {/* Zone 1: Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('shelf')}
+            className="font-editorial text-xl font-semibold italic tracking-tight whitespace-nowrap shrink-0 cursor-pointer"
+            style={{ color: palette.inkPrimary }}
+          >
+            maro.pech
+          </button>
+
+          {/* Zone 2: 5 concise single-line nav links */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+            {(
+              [
+                { id: 'shelf', label: t.nav.shelf },
+                { id: 'folders', label: t.nav.folders },
+                { id: 'practice', label: t.nav.practice },
+                { id: 'progress', label: t.nav.progress },
+                { id: 'bridge', label: t.nav.bridge },
+              ] as { id: AppTab; label: string }[]
+            ).map((navItem) => {
+              const active = activeTab === navItem.id;
+              return (
+                <button
+                  key={navItem.id}
+                  type="button"
+                  onClick={() => setActiveTab(navItem.id)}
+                  style={{ color: active ? palette.inkPrimary : palette.inkMuted }}
+                  className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active ? 'underline decoration-2 underline-offset-8' : 'hover:opacity-80'
+                  }`}
+                >
+                  {navItem.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: 1 primary CTA (Settings) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              style={{ backgroundColor: palette.accent, color: palette.accentText }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{t.nav.settings}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content — Full Desktop Width */}
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-8 sm:py-8 lg:px-10">
+        {activeTab === 'shelf' && (
+          <WordShelfView
+            chunks={chunks}
+            folders={folders}
+            config={config}
+            language={settings.language}
+            palette={palette}
+            dailyGoal={settings.dailyGoal}
+            displayMode={settings.shelfDisplayMode}
+            maxItems={settings.shelfMaxItems}
+            onAddChunk={handleAddChunk}
+            onDeleteChunk={handleDeleteChunk}
+            onPracticeChunk={handlePracticeChunk}
+            onMarkExportedAnki={handleMarkSingleExportedAnki}
+            onOpenFoldersPage={() => setActiveTab('folders')}
+          />
+        )}
+
+        {activeTab === 'folders' && (
+          <FoldersPageView
+            folders={folders}
+            chunks={chunks}
+            language={settings.language}
+            palette={palette}
+            onCreateFolder={handleCreateFolder}
+            onUpdateFolder={handleUpdateFolder}
+            onReorderFolders={handleReorderFolders}
+            onPracticeChunk={handlePracticeChunk}
+            onDeleteChunk={handleDeleteChunk}
+          />
+        )}
+
+        {activeTab === 'practice' && (
+          <ChunkPracticeView
+            chunks={chunks}
+            initialChunkId={practiceFocusId}
+            language={settings.language}
+            palette={palette}
+            onRatePractice={handleRatePractice}
+          />
+        )}
+
+        {activeTab === 'progress' && (
+          <ProgressCalendarView
+            chunks={chunks}
+            language={settings.language}
+            palette={palette}
+          />
+        )}
+
+        {activeTab === 'bridge' && (
+          <PlatformBridgeView
+            chunks={chunks}
+            folders={folders}
+            config={config}
+            language={settings.language}
+            palette={palette}
+            onUpdateConfig={setConfig}
+            onMarkAllSyncedSheet={handleMarkAllSyncedSheet}
+            onMarkAllExportedAnki={handleMarkAllExportedAnki}
+            onMarkFlaggedExportedNotion={handleMarkFlaggedExportedNotion}
+            onImportFromSheet={handleImportFromSheet}
+            onImportKindleBatch={handleImportKindleBatch}
+          />
+        )}
+      </main>
+
+      <footer
+        className="mx-auto w-full max-w-[1400px] px-4 py-5 sm:px-8 lg:px-10 flex items-center justify-between text-xs"
+        style={{ color: palette.canvasInkMuted, textShadow: palette.canvasTextShadow }}
+      >
+        <span>{t.footer.note}</span>
+        <button
+          type="button"
+          onClick={handleResetSample}
+          className="inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
+        >
+          <RotateCcw className="h-3 w-3" />
+          {t.footer.reset}
+        </button>
+      </footer>
+
+      {!isOnline && (
+        <div className="fixed bottom-24 left-4 z-50 rounded-xl bg-[#D84B2A] px-3 py-1.5 text-xs font-medium text-white shadow-lg md:bottom-4">
+          {t.footer.offline}
+        </div>
+      )}
+
+      {/* Mobile Floating Dock (5 compact tabs) */}
+      <div className="fixed bottom-3 left-3 right-3 z-40 md:hidden">
+        <nav
+          aria-label="Mobile navigation"
+          style={{ backgroundColor: palette.inkPrimary, color: palette.bgCanvas }}
+          className="mx-auto grid h-14 max-w-md grid-cols-5 rounded-2xl px-1.5 shadow-lg"
+        >
+          {(
+            [
+              { id: 'shelf', label: t.nav.shelf, icon: BookMarked },
+              { id: 'folders', label: t.nav.folders, icon: Folder },
+              { id: 'practice', label: t.nav.practice, icon: CheckCircle2 },
+              { id: 'progress', label: t.nav.progress, icon: BarChart3 },
+              { id: 'bridge', label: t.nav.bridge, icon: Layers },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                  active ? 'opacity-100 font-semibold' : 'opacity-60'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span className="text-[10px] whitespace-nowrap">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={settings}
+        onUpdateSettings={setSettings}
+        palette={palette}
+      />
+      </div>
+    </div>
+  );
+}

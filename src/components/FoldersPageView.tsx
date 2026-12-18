@@ -1,0 +1,739 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  FolderPlus,
+  LayoutGrid,
+  List,
+  Play,
+  Search,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { ThemePalette } from '../data/themes';
+import { TRANSLATIONS } from '../i18n/translations';
+import {
+  AppLanguage,
+  ChunkItem,
+  ChunkSortBy,
+  FolderPatternId,
+  StudyPass,
+  VocabFolder,
+} from '../types/vocab';
+import { FolderCardButton } from './FolderCardButton';
+
+interface FoldersPageViewProps {
+  folders: VocabFolder[];
+  chunks: ChunkItem[];
+  language: AppLanguage;
+  palette: ThemePalette;
+  onCreateFolder: (folder: Omit<VocabFolder, 'id'>) => void;
+  onUpdateFolder: (folder: VocabFolder) => void;
+  onReorderFolders: (fromIndex: number, toIndex: number) => void;
+  onPracticeChunk: (id: string) => void;
+  onDeleteChunk: (id: string) => void;
+}
+
+const PATTERNS: FolderPatternId[] = ['stripes', 'gingham', 'dots', 'waves', 'solid'];
+
+export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
+  folders,
+  chunks,
+  language,
+  palette,
+  onCreateFolder,
+  onUpdateFolder,
+  onReorderFolders,
+  onPracticeChunk,
+  onDeleteChunk,
+}) => {
+  const t = TRANSLATIONS[language];
+
+  const [activeTag, setActiveTag] = useState<string>('all');
+  const [selectedFolderId, setSelectedFolderId] = useState<string>(folders[0]?.id ?? '');
+  const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stageFilter, setStageFilter] = useState<'all' | StudyPass>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'unpracticed' | 'practiced' | 'needsNotion'
+  >('all');
+  const [sortBy, setSortBy] = useState<ChunkSortBy>('newest');
+
+  // Edit / Create Modal state
+  const [editingFolder, setEditingFolder] = useState<VocabFolder | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [formName, setFormName] = useState('');
+  const [formTag, setFormTag] = useState('');
+  const [formPattern, setFormPattern] = useState<FolderPatternId>('stripes');
+  const [formImageUrl, setFormImageUrl] = useState('');
+
+  const allTags = useMemo(() => {
+    const set = new Set(folders.map((f) => f.tag).filter(Boolean));
+    return Array.from(set);
+  }, [folders]);
+
+  const visibleFolders = useMemo(() => {
+    if (activeTag === 'all') return folders;
+    return folders.filter((f) => f.tag === activeTag);
+  }, [folders, activeTag]);
+
+  const activeFolder = useMemo(
+    () => folders.find((f) => f.id === selectedFolderId) ?? visibleFolders[0] ?? folders[0],
+    [folders, visibleFolders, selectedFolderId]
+  );
+
+  const folderChunks = useMemo(() => {
+    if (!activeFolder) return [];
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = chunks.filter((c) => {
+      if (c.folderId !== activeFolder.id) return false;
+      if (stageFilter !== 'all' && c.pass !== stageFilter) return false;
+      if (statusFilter === 'unpracticed' && c.practicedCount > 0) return false;
+      if (statusFilter === 'practiced' && c.practicedCount === 0) return false;
+      if (statusFilter === 'needsNotion' && !c.needsNotion) return false;
+      if (
+        q &&
+        !c.chunk.toLowerCase().includes(q) &&
+        !c.meaning.toLowerCase().includes(q) &&
+        !c.contextBefore.toLowerCase().includes(q) &&
+        !c.contextAfter.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const list = [...filtered];
+    if (sortBy === 'az') {
+      list.sort((a, b) => a.chunk.localeCompare(b.chunk));
+    } else if (sortBy === 'practiced') {
+      list.sort((a, b) => b.practicedCount - a.practicedCount);
+    } else if (sortBy === 'needsReview') {
+      const priority = (c: ChunkItem) =>
+        c.lastRating === 'again' ? 0 : c.lastRating === 'hard' ? 1 : c.practicedCount === 0 ? 2 : 3;
+      list.sort((a, b) => priority(a) - priority(b) || a.practicedCount - b.practicedCount);
+    }
+    return list;
+  }, [chunks, activeFolder, searchQuery, stageFilter, statusFilter, sortBy]);
+
+  const openCreateModal = () => {
+    setIsCreating(true);
+    setEditingFolder(null);
+    setFormName('');
+    setFormTag(activeTag !== 'all' ? activeTag : 'Work & Career');
+    setFormPattern('stripes');
+    setFormImageUrl('');
+  };
+
+  const openEditModal = (folder: VocabFolder) => {
+    setIsCreating(false);
+    setEditingFolder(folder);
+    setFormName(folder.name);
+    setFormTag(folder.tag);
+    setFormPattern(folder.pattern);
+    setFormImageUrl(folder.coverImageUrl ?? '');
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setFormImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formName.trim()) return;
+    if (isCreating) {
+      onCreateFolder({
+        name: formName.trim(),
+        tag: formTag.trim() || 'General',
+        description: formName.trim(),
+        accentHex: palette.spineColors[folders.length % palette.spineColors.length],
+        pattern: formPattern,
+        coverImageUrl: formImageUrl.trim() || undefined,
+      });
+    } else if (editingFolder) {
+      onUpdateFolder({
+        ...editingFolder,
+        name: formName.trim(),
+        tag: formTag.trim() || 'General',
+        pattern: formPattern,
+        coverImageUrl: formImageUrl.trim() || undefined,
+      });
+    }
+    setIsCreating(false);
+    setEditingFolder(null);
+  };
+
+  const speakPhrase = (text: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    utterance.rate = 0.95;
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const activeFolderIndex = folders.findIndex((f) => f.id === activeFolder?.id);
+
+  return (
+    <div className="space-y-6">
+      {/* Header + Tag Filter + New Folder */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1
+            className="font-editorial text-2xl font-semibold"
+            style={{ color: palette.canvasInkPrimary, textShadow: palette.canvasTextShadow }}
+          >
+            {t.foldersPage.heading}
+          </h1>
+          <p
+            className="mt-1 text-xs"
+            style={{ color: palette.canvasInkMuted, textShadow: palette.canvasTextShadow }}
+          >
+            {t.foldersPage.subheading}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openCreateModal}
+          style={{ backgroundColor: palette.accent, color: palette.accentText }}
+          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-semibold hover:opacity-90 self-start shrink-0 cursor-pointer"
+        >
+          <FolderPlus className="h-4 w-4" />
+          {t.foldersPage.newFolder}
+        </button>
+      </div>
+
+      {/* Big Topic Tag Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTag('all')}
+            style={{
+              backgroundColor: activeTag === 'all' ? palette.accent : palette.bgSurface,
+              color: activeTag === 'all' ? palette.accentText : palette.inkPrimary,
+              borderColor: activeTag === 'all' ? palette.accent : palette.border,
+            }}
+            className="min-h-[38px] rounded-xl border px-3.5 text-xs font-medium cursor-pointer"
+          >
+            {t.foldersPage.allTags} ({folders.length})
+          </button>
+          {allTags.map((tag) => {
+            const active = activeTag === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setActiveTag(tag)}
+                style={{
+                  backgroundColor: active ? palette.accent : palette.bgSurface,
+                  color: active ? palette.accentText : palette.inkPrimary,
+                  borderColor: active ? palette.accent : palette.border,
+                }}
+                className="min-h-[38px] rounded-xl border px-3.5 text-xs font-medium cursor-pointer"
+              >
+                {tag}
+              </button>
+            );
+          })}
+        </div>
+
+        <span
+          className="text-xs"
+          style={{ color: palette.canvasInkMuted, textShadow: palette.canvasTextShadow }}
+        >
+          {t.foldersPage.dragHint}
+        </span>
+      </div>
+
+      {/* Clean Simple Folders Grid (Drag & Drop Reorderable) */}
+      <div
+        style={{ backgroundColor: palette.bgSurface, borderColor: palette.border }}
+        className="rounded-2xl border p-5 sm:p-6 backdrop-blur-md"
+      >
+        <div className="flex flex-wrap items-start gap-6">
+          {visibleFolders.map((folder) => {
+            const realIndex = folders.findIndex((f) => f.id === folder.id);
+            const count = chunks.filter((c) => c.folderId === folder.id).length;
+            const folderColor =
+              palette.spineColors[realIndex % palette.spineColors.length];
+            return (
+              <FolderCardButton
+                key={folder.id}
+                name={folder.name}
+                tag={folder.tag}
+                count={count}
+                countLabel={t.hero.chunksUnit}
+                accentColor={folderColor}
+                pattern={folder.pattern}
+                coverImageUrl={folder.coverImageUrl}
+                isActive={activeFolder?.id === folder.id}
+                palette={palette}
+                onClick={() => setSelectedFolderId(folder.id)}
+                onEdit={() => openEditModal(folder)}
+                draggable
+                onDragStart={() => setDragIndex(realIndex)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragIndex !== null && dragIndex !== realIndex) {
+                    onReorderFolders(dragIndex, realIndex);
+                  }
+                  setDragIndex(null);
+                }}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Active Folder Detail — Card Grid (Image 1 style) or Clean List */}
+      {activeFolder && (
+        <div
+          style={{ backgroundColor: palette.bgSurface, borderColor: palette.border }}
+          className="rounded-2xl border p-5 sm:p-6 space-y-5 backdrop-blur-md"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4" style={{ borderColor: palette.border }}>
+            <div>
+              <div className="text-xs" style={{ color: palette.inkMuted }}>
+                {activeFolder.tag} · <span className="tabular-nums">{folderChunks.length} {t.hero.chunksUnit}</span>
+              </div>
+              <h2 className="font-editorial text-xl font-semibold">{activeFolder.name}</h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Mobile/Accessible Reorder Buttons */}
+              <div
+                style={{ backgroundColor: palette.bgCanvas, borderColor: palette.border }}
+                className="inline-flex items-center rounded-xl border p-0.5"
+              >
+                <button
+                  type="button"
+                  disabled={activeFolderIndex <= 0}
+                  onClick={() => onReorderFolders(activeFolderIndex, activeFolderIndex - 1)}
+                  title={t.foldersPage.moveLeft}
+                  className="min-h-[36px] px-2.5 text-xs disabled:opacity-30 cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={activeFolderIndex >= folders.length - 1}
+                  onClick={() => onReorderFolders(activeFolderIndex, activeFolderIndex + 1)}
+                  title={t.foldersPage.moveRight}
+                  className="min-h-[36px] px-2.5 text-xs disabled:opacity-30 cursor-pointer"
+                >
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Card vs List View Switcher */}
+              <div
+                style={{ backgroundColor: palette.bgCanvas, borderColor: palette.border }}
+                className="inline-flex rounded-xl border p-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  style={{
+                    backgroundColor: viewMode === 'cards' ? palette.accent : 'transparent',
+                    color: viewMode === 'cards' ? palette.accentText : palette.inkMuted,
+                  }}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-medium cursor-pointer"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  {t.foldersPage.cardView}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  style={{
+                    backgroundColor: viewMode === 'list' ? palette.accent : 'transparent',
+                    color: viewMode === 'list' ? palette.accentText : palette.inkMuted,
+                  }}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-medium cursor-pointer"
+                >
+                  <List className="h-3.5 w-3.5" />
+                  {t.foldersPage.listView}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Filter, Search & Sort Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="relative flex-1 min-w-[180px] max-w-xs">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5"
+                style={{ color: palette.inkMuted }}
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.foldersPage.searchPlaceholder}
+                style={{
+                  backgroundColor: palette.bgInput,
+                  borderColor: palette.borderInput,
+                  color: palette.inkPrimary,
+                }}
+                className="w-full min-h-[38px] rounded-xl border pl-8 pr-3 text-xs focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value as 'all' | StudyPass)}
+                aria-label="Stage filter"
+                style={{
+                  backgroundColor: palette.bgInput,
+                  borderColor: palette.borderInput,
+                  color: palette.inkPrimary,
+                }}
+                className="min-h-[38px] rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
+              >
+                <option value="all">{t.practice.allStages}</option>
+                <option value="pass1">Stage 1</option>
+                <option value="pass2">Stage 2</option>
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(
+                    e.target.value as 'all' | 'unpracticed' | 'practiced' | 'needsNotion'
+                  )
+                }
+                aria-label="Status filter"
+                style={{
+                  backgroundColor: palette.bgInput,
+                  borderColor: palette.borderInput,
+                  color: palette.inkPrimary,
+                }}
+                className="min-h-[38px] rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
+              >
+                <option value="all">{t.foldersPage.statusAll}</option>
+                <option value="unpracticed">{t.foldersPage.statusUnpracticed}</option>
+                <option value="practiced">{t.foldersPage.statusPracticed}</option>
+                <option value="needsNotion">{t.foldersPage.statusNeedsNotion}</option>
+              </select>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as ChunkSortBy)}
+                aria-label={t.shelf.sortLabel}
+                style={{
+                  backgroundColor: palette.bgInput,
+                  borderColor: palette.borderInput,
+                  color: palette.inkPrimary,
+                }}
+                className="min-h-[38px] rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
+              >
+                <option value="newest">
+                  {t.shelf.sortLabel}: {t.shelf.sorts.newest}
+                </option>
+                <option value="az">
+                  {t.shelf.sortLabel}: {t.shelf.sorts.az}
+                </option>
+                <option value="needsReview">
+                  {t.shelf.sortLabel}: {t.shelf.sorts.needsReview}
+                </option>
+                <option value="practiced">
+                  {t.shelf.sortLabel}: {t.shelf.sorts.practiced}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          {folderChunks.length === 0 ? (
+            <div className="py-10 text-center text-xs" style={{ color: palette.inkMuted }}>
+              {t.foldersPage.emptyFolder}
+            </div>
+          ) : viewMode === 'cards' ? (
+            /* Card Style inspired by Reference Image 1 (clean horizontal/grid cards with right action square) */
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              {folderChunks.map((item, idx) => {
+                const tileColor = palette.spineColors[idx % palette.spineColors.length];
+                return (
+                  <div
+                    key={item.id}
+                    style={{ backgroundColor: palette.bgCanvas, borderColor: palette.border }}
+                    className="flex items-stretch justify-between gap-4 rounded-2xl border p-4"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="text-[11px]" style={{ color: palette.inkMuted }}>
+                        <span>{item.pass === 'pass1' ? 'Stage 1' : 'Stage 2'}</span>
+                        <span className="mx-1.5" aria-hidden="true">·</span>
+                        <span>{item.sourceLabel}</span>
+                        {item.needsNotion && (
+                          <>
+                            <span className="mx-1.5" aria-hidden="true">·</span>
+                            <span style={{ color: palette.accent }} className="font-semibold">
+                              {item.exportedToNotion
+                                ? t.foldersPage.notionDoneLabel
+                                : t.foldersPage.notionFlagLabel}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="font-editorial text-lg font-semibold">{item.chunk}</div>
+                      <div className="text-xs leading-relaxed" style={{ color: palette.inkPrimary }}>
+                        {item.contextBefore}
+                        <strong className="underline underline-offset-2">{item.chunk}</strong>
+                        {item.contextAfter}
+                      </div>
+                      <div className="text-xs" style={{ color: palette.inkMuted }}>
+                        {item.meaning}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col justify-between items-end shrink-0 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onPracticeChunk(item.id)}
+                        style={{ backgroundColor: tileColor }}
+                        aria-label={item.chunk}
+                        className="flex h-10 w-10 items-center justify-center rounded-xl text-white hover:opacity-90 cursor-pointer"
+                      >
+                        <Play className="h-4 w-4 fill-current" />
+                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            speakPhrase(`${item.contextBefore}${item.chunk}${item.contextAfter}`)
+                          }
+                          aria-label={t.widget.listen}
+                          className="p-1.5 rounded-lg hover:bg-white cursor-pointer"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteChunk(item.id)}
+                          aria-label={`Delete ${item.chunk}`}
+                          className="p-1.5 rounded-lg text-stone-400 hover:text-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            /* Clean List View */
+            <div style={{ borderColor: palette.border }} className="divide-y">
+              {folderChunks.map((item) => (
+                <div
+                  key={item.id}
+                  className="py-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-0.5 max-w-2xl">
+                    <div className="flex items-center gap-2">
+                      <span className="font-editorial text-base font-semibold">{item.chunk}</span>
+                      <span className="text-xs" style={{ color: palette.inkMuted }}>
+                        · {item.pass === 'pass1' ? 'Stage 1' : 'Stage 2'} · {item.meaning}
+                        {item.needsNotion && (
+                          <span style={{ color: palette.accent }} className="font-semibold">
+                            {' '}·{' '}
+                            {item.exportedToNotion
+                              ? t.foldersPage.notionDoneLabel
+                              : t.foldersPage.notionFlagLabel}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="text-xs" style={{ color: palette.inkMuted }}>
+                      {item.contextBefore}
+                      <span className="font-medium" style={{ color: palette.inkPrimary }}>
+                        {item.chunk}
+                      </span>
+                      {item.contextAfter}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speakPhrase(`${item.contextBefore}${item.chunk}${item.contextAfter}`)
+                      }
+                      className="min-h-[36px] px-2.5 rounded-lg border text-xs cursor-pointer"
+                      style={{ borderColor: palette.border }}
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPracticeChunk(item.id)}
+                      style={{ backgroundColor: palette.accent, color: palette.accentText }}
+                      className="min-h-[36px] rounded-lg px-3 text-xs font-medium cursor-pointer"
+                    >
+                      {t.widget.practiceNow}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteChunk(item.id)}
+                      className="min-h-[36px] px-2 text-stone-400 hover:text-rose-700 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Edit / Create Folder Modal */}
+      {(isCreating || editingFolder) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <form
+            onSubmit={handleSaveModal}
+            style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
+            className="w-full max-w-md rounded-3xl border p-6 shadow-xl space-y-4 backdrop-blur-xl"
+          >
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: palette.border }}>
+              <h3 className="font-editorial text-lg font-semibold">
+                {isCreating ? t.foldersPage.newFolder : t.foldersPage.editFolder}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreating(false);
+                  setEditingFolder(null);
+                }}
+                className="p-1.5 rounded-lg hover:opacity-75 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1" style={{ color: palette.inkMuted }}>
+                {t.foldersPage.folderName}
+              </label>
+              <input
+                type="text"
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                required
+                style={{ backgroundColor: palette.bgCanvas, borderColor: palette.border, color: palette.inkPrimary }}
+                className="w-full min-h-[42px] rounded-xl border px-3 text-sm focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1" style={{ color: palette.inkMuted }}>
+                {t.foldersPage.folderTag}
+              </label>
+              <input
+                type="text"
+                value={formTag}
+                onChange={(e) => setFormTag(e.target.value)}
+                style={{ backgroundColor: palette.bgCanvas, borderColor: palette.border, color: palette.inkPrimary }}
+                className="w-full min-h-[42px] rounded-xl border px-3 text-sm focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: palette.inkMuted }}>
+                {t.foldersPage.folderPattern}
+              </label>
+              <div className="grid grid-cols-5 gap-2">
+                {PATTERNS.map((pat) => (
+                  <button
+                    key={pat}
+                    type="button"
+                    onClick={() => setFormPattern(pat)}
+                    style={{
+                      backgroundColor: formPattern === pat ? palette.accent : palette.bgSoft,
+                      color: formPattern === pat ? palette.accentText : palette.inkPrimary,
+                    }}
+                    className="min-h-[36px] rounded-lg text-[11px] font-medium capitalize cursor-pointer"
+                  >
+                    {pat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium" style={{ color: palette.inkMuted }}>
+                {t.foldersPage.folderImageLabel}
+              </label>
+              <div className="flex items-center gap-2">
+                <label
+                  style={{ borderColor: palette.border }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium cursor-pointer hover:bg-stone-50"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  {t.foldersPage.uploadImage}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+                {formImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setFormImageUrl('')}
+                    className="text-xs underline cursor-pointer"
+                    style={{ color: palette.inkMuted }}
+                  >
+                    {t.foldersPage.clearImage}
+                  </button>
+                )}
+              </div>
+              <input
+                type="url"
+                value={formImageUrl.startsWith('data:') ? '' : formImageUrl}
+                onChange={(e) => setFormImageUrl(e.target.value)}
+                placeholder={t.foldersPage.imageUrlPlaceholder}
+                style={{ borderColor: palette.border }}
+                className="w-full min-h-[40px] rounded-xl border px-3 text-xs focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreating(false);
+                  setEditingFolder(null);
+                }}
+                className="min-h-[42px] px-4 text-xs font-medium cursor-pointer"
+                style={{ color: palette.inkMuted }}
+              >
+                {t.foldersPage.cancel}
+              </button>
+              <button
+                type="submit"
+                style={{ backgroundColor: palette.accent, color: palette.accentText }}
+                className="min-h-[42px] rounded-xl px-5 text-xs font-semibold cursor-pointer"
+              >
+                {t.foldersPage.saveFolder}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};
