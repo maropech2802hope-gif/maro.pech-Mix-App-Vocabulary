@@ -239,6 +239,10 @@ export const TRANSLATIONS: Record<
       bgTextAuto: string;
       bgTextWhite: string;
       bgTextDark: string;
+      brandIconLabel: string;
+      uploadIcon: string;
+      iconUrlPlaceholder: string;
+      clearIcon: string;
       shelfDisplayLabel: string;
       shelfModes: {
         spines: string;
@@ -506,6 +510,10 @@ export const TRANSLATIONS: Record<
       bgTextAuto: 'Tự động',
       bgTextWhite: 'Chữ trắng',
       bgTextDark: 'Chữ tối',
+      brandIconLabel: 'Icon cạnh tên maro.pech & tab web',
+      uploadIcon: 'Tải icon',
+      iconUrlPlaceholder: 'Hoặc dán link ảnh icon...',
+      clearIcon: 'Mặc định',
       shelfDisplayLabel: 'Kiểu hiển thị By The Chunks',
       shelfModes: {
         spines: 'Gáy sách',
@@ -772,6 +780,10 @@ export const TRANSLATIONS: Record<
       bgTextAuto: 'Auto',
       bgTextWhite: 'White',
       bgTextDark: 'Dark',
+      brandIconLabel: 'Icon beside maro.pech & browser tab',
+      uploadIcon: 'Upload',
+      iconUrlPlaceholder: 'Or paste icon URL...',
+      clearIcon: 'Default',
       shelfDisplayLabel: 'By The Chunks Layout',
       shelfModes: {
         spines: 'Spines',

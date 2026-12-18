@@ -193,4 +193,5 @@ export const INITIAL_SETTINGS: AppSettings = {
   customBgUrl: '',
   customBgMode: 'frosted',
   customBgTextTone: 'auto',
+  customBrandIcon: '',
 };

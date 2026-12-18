@@ -197,6 +197,23 @@ export default function App() {
   );
   const t = TRANSLATIONS[settings.language];
 
+  // Sync browser tab favicon with custom brand icon (or default sage icon)
+  useEffect(() => {
+    const iconHref = settings.customBrandIcon?.trim() || '/icon.svg';
+    let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = iconHref;
+    if (iconHref.endsWith('.svg')) {
+      link.type = 'image/svg+xml';
+    } else {
+      link.removeAttribute('type');
+    }
+  }, [settings.customBrandIcon]);
+
   const handleCreateFolder = (folder: Omit<VocabFolder, 'id'>) => {
     const newFolder: VocabFolder = {
       ...folder,
@@ -417,10 +434,21 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('shelf')}
-            className="font-editorial text-xl font-semibold italic tracking-tight whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 font-editorial text-xl font-semibold italic tracking-tight whitespace-nowrap shrink-0 cursor-pointer"
             style={{ color: palette.inkPrimary }}
           >
-            maro.pech
+            <img
+              src={settings.customBrandIcon?.trim() || '/icon.svg'}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith('/icon.svg')) {
+                  e.currentTarget.src = '/icon.svg';
+                }
+              }}
+              className="h-6 w-6 rounded-md object-cover shrink-0"
+            />
+            <span>maro.pech</span>
           </button>
 
           {/* Zone 2: 5 concise single-line nav links */}

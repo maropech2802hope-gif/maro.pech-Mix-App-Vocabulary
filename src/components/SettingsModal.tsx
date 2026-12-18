@@ -37,25 +37,30 @@ const DEFAULT_MAX_FOR_MODE: Record<ShelfDisplayMode, number> = {
   fan: 7,
 };
 
-function compressImageToDataUrl(file: File, callback: (dataUrl: string) => void) {
+function compressImageToDataUrl(
+  file: File,
+  maxDim: number,
+  callback: (dataUrl: string) => void
+) {
   const reader = new FileReader();
   reader.onload = () => {
     const raw = reader.result;
     if (typeof raw !== 'string') return;
     const img = new Image();
     img.onload = () => {
-      const maxDim = 1440;
       const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         callback(raw);
         return;
       }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      callback(canvas.toDataURL('image/jpeg', 0.78));
+      callback(
+        maxDim <= 160 ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.78)
+      );
     };
     img.src = raw;
   };
@@ -98,8 +103,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleUploadBg = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    compressImageToDataUrl(file, (dataUrl) => {
+    compressImageToDataUrl(file, 1440, (dataUrl) => {
       onUpdateSettings({ ...settings, customBgUrl: dataUrl });
+    });
+  };
+
+  const handleUploadBrandIcon = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    compressImageToDataUrl(file, 128, (dataUrl) => {
+      onUpdateSettings({ ...settings, customBrandIcon: dataUrl });
     });
   };
 
@@ -253,6 +266,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Brand & Tab Icon (maro.pech header + browser favicon) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
+            {t.settings.brandIconLabel}
+          </span>
+          {settings.customBrandIcon && (
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ ...settings, customBrandIcon: '' })}
+              className="text-[11px] font-medium underline cursor-pointer"
+              style={{ color: palette.accent }}
+            >
+              {t.settings.clearIcon}
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <img
+            src={settings.customBrandIcon || '/icon.svg'}
+            alt="maro.pech"
+            referrerPolicy="no-referrer"
+            className="h-8 w-8 rounded-lg border object-cover shrink-0"
+            style={{ borderColor: palette.borderInput }}
+          />
+          <label
+            style={{
+              backgroundColor: palette.bgInput,
+              borderColor: palette.borderInput,
+              color: palette.inkPrimary,
+            }}
+            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium cursor-pointer shrink-0 hover:opacity-85"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>{t.settings.uploadIcon}</span>
+            <input type="file" accept="image/*" onChange={handleUploadBrandIcon} className="hidden" />
+          </label>
+          <input
+            type="url"
+            value={
+              settings.customBrandIcon?.startsWith('data:') ? '' : settings.customBrandIcon ?? ''
+            }
+            onChange={(e) => onUpdateSettings({ ...settings, customBrandIcon: e.target.value })}
+            placeholder={t.settings.iconUrlPlaceholder}
+            style={{
+              backgroundColor: palette.bgInput,
+              borderColor: palette.borderInput,
+              color: palette.inkPrimary,
+            }}
+            className="w-full min-h-[36px] rounded-xl border px-3 text-xs focus:outline-none"
+          />
+        </div>
       </div>
     </div>
   );

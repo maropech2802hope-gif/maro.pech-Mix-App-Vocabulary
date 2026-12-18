@@ -83,4 +83,5 @@ export interface AppSettings {
   customBgUrl?: string;
   customBgMode: BgOverlayMode;
   customBgTextTone?: BgTextTone;
+  customBrandIcon?: string;
 }
