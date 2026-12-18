@@ -50,6 +50,11 @@ const APPS_SCRIPT_SNIPPET = `var HEADERS = [
   "Practiced", "Last Rating", "Notion Flag", "Source"
 ];
 
+function setupSheet() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  ensureHeaders(sheet);
+}
+
 function ensureHeaders(sheet) {
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(HEADERS);
@@ -61,7 +66,11 @@ function ensureHeaders(sheet) {
 function doPost(e) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   ensureHeaders(sheet);
-  var items = JSON.parse(e.postData.contents || "[]");
+  if (!e || !e.postData || !e.postData.contents) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "ready" }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  var items = JSON.parse(e.postData.contents);
   var values = sheet.getDataRange().getValues();
   var indexByKey = {};
   for (var r = 1; r < values.length; r++) {
