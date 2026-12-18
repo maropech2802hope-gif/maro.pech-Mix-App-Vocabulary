@@ -33,6 +33,7 @@ interface SettingsModalProps {
 }
 
 const DAILY_GOALS = [3, 5, 8, 10];
+const PRACTICE_GOALS = [5, 10, 15, 20];
 
 const DEFAULT_MAX_FOR_MODE: Record<ShelfDisplayMode, number> = {
   spines: 8,
@@ -368,8 +369,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
 
-      {/* Custom Number Input for Max Visible + Daily Goal side by side */}
-      <div className="grid grid-cols-2 gap-3">
+      {/* Custom Number Input for Max Visible + Daily Load & Practice Goals */}
+      <div className="space-y-3">
         <div className="space-y-1.5">
           <div className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
             {t.settings.shelfMaxLabel}
@@ -393,7 +394,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 borderColor: palette.borderInput,
                 color: palette.inkPrimary,
               }}
-              className="w-16 min-h-[36px] rounded-lg border px-2 text-center text-xs font-semibold tabular-nums focus:outline-none"
+              className="w-16 min-h-[34px] rounded-lg border px-2 text-center text-xs font-semibold tabular-nums focus:outline-none"
             />
             <button
               type="button"
@@ -414,36 +415,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 borderColor:
                   settings.shelfMaxItems === 0 ? palette.accent : palette.borderInput,
               }}
-              className="flex-1 min-h-[36px] rounded-lg border px-2 text-[11px] font-semibold cursor-pointer"
+              className="flex-1 min-h-[34px] rounded-lg border px-2 text-[11px] font-semibold cursor-pointer"
             >
               {t.settings.allItems}
             </button>
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
-            {t.settings.dailyGoalLabel}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
+              {t.settings.dailyGoalLabel}
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {DAILY_GOALS.map((goal) => {
+                const active = settings.dailyGoal === goal;
+                return (
+                  <button
+                    key={goal}
+                    type="button"
+                    onClick={() => onUpdateSettings({ ...settings, dailyGoal: goal })}
+                    style={{
+                      backgroundColor: active ? palette.accent : palette.bgInput,
+                      color: active ? palette.accentText : palette.inkPrimary,
+                      borderColor: active ? palette.accent : palette.borderInput,
+                    }}
+                    className="min-h-[32px] rounded-lg border text-[11px] font-semibold tabular-nums cursor-pointer"
+                  >
+                    {goal}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="grid grid-cols-4 gap-1">
-            {DAILY_GOALS.map((goal) => {
-              const active = settings.dailyGoal === goal;
-              return (
-                <button
-                  key={goal}
-                  type="button"
-                  onClick={() => onUpdateSettings({ ...settings, dailyGoal: goal })}
-                  style={{
-                    backgroundColor: active ? palette.accent : palette.bgInput,
-                    color: active ? palette.accentText : palette.inkPrimary,
-                    borderColor: active ? palette.accent : palette.borderInput,
-                  }}
-                  className="min-h-[36px] rounded-lg border text-[11px] font-semibold tabular-nums cursor-pointer"
-                >
-                  {goal}
-                </button>
-              );
-            })}
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
+              {t.settings.dailyPracticeGoalLabel}
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {PRACTICE_GOALS.map((goal) => {
+                const active = (settings.dailyPracticeGoal ?? 10) === goal;
+                return (
+                  <button
+                    key={goal}
+                    type="button"
+                    onClick={() => onUpdateSettings({ ...settings, dailyPracticeGoal: goal })}
+                    style={{
+                      backgroundColor: active ? palette.accent : palette.bgInput,
+                      color: active ? palette.accentText : palette.inkPrimary,
+                      borderColor: active ? palette.accent : palette.borderInput,
+                    }}
+                    className="min-h-[32px] rounded-lg border text-[11px] font-semibold tabular-nums cursor-pointer"
+                  >
+                    {goal}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

@@ -81,11 +81,20 @@ export interface BridgeConfig {
   ankiNoteType: string;
 }
 
+export interface DailyActivityEntry {
+  practiced: number;
+  again: number;
+  hard: number;
+  good: number;
+  easy: number;
+}
+
 export interface AppSettings {
   language: AppLanguage;
   theme: ThemePresetId;
   colorMode: ColorMode;
   dailyGoal: number;
+  dailyPracticeGoal?: number;
   shelfDisplayMode: ShelfDisplayMode;
   shelfMaxItems: number;
   customBgUrl?: string;

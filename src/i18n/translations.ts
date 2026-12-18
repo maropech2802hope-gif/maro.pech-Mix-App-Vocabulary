@@ -148,14 +148,40 @@ export const TRANSLATIONS: Record<
       stats: {
         captured: string;
         practiced: string;
+        goalDays: string;
+        streak: string;
+        mastered: string;
         synced: string;
         activeDays: string;
       };
       ratingSummaryTitle: string;
       calendarTitle: string;
+      calendarSubtitle: string;
+      todayBtn: string;
+      legendLoad: string;
+      legendPractice: string;
+      legendBoth: string;
+      legendGoalMet: string;
+      goalMetBadge: string;
+      loadedUnit: string;
+      practicedUnit: string;
       clearDay: string;
       dayItemsTitle: string;
       noDayItems: string;
+      showMore: string;
+      showLess: string;
+      healthTitle: string;
+      healthSubtitle: string;
+      healthLoadPace: string;
+      healthVocabMemory: string;
+      healthPracticeCoverage: string;
+      trendTitle: string;
+      trendSubtitle: string;
+      trendGoalLine: string;
+      booksTitle: string;
+      booksSubtitle: string;
+      monthlyShelfTitle: string;
+      monthlyShelfSubtitle: string;
     };
     bridge: {
       subTabSync: string;
@@ -278,6 +304,7 @@ export const TRANSLATIONS: Record<
       shelfMaxLabel: string;
       allItems: string;
       dailyGoalLabel: string;
+      dailyPracticeGoalLabel: string;
       chunksPerDay: string;
       voiceSectionLabel: string;
       voiceAccentLabel: string;
@@ -437,7 +464,7 @@ export const TRANSLATIONS: Record<
     },
     progress: {
       heading: 'Tiến độ & Lịch học',
-      subheading: 'Theo dõi nhịp học theo tuần, tháng, quý, năm và phân bố mức độ ghi nhớ.',
+      subheading: 'Theo dõi nhịp nạp từ và luyện tập hằng ngày theo 2 tiêu chuẩn mục tiêu trong Cài đặt.',
       periods: {
         week: 'Tuần',
         month: 'Tháng',
@@ -445,16 +472,42 @@ export const TRANSLATIONS: Record<
         year: 'Năm',
       },
       stats: {
-        captured: 'Cụm đã lưu',
-        practiced: 'Lượt test ngữ cảnh',
+        captured: 'Cụm đã nạp',
+        practiced: 'Lượt ôn tập',
+        goalDays: 'Ngày đạt mục tiêu',
+        streak: 'Chuỗi hiện tại',
+        mastered: 'Thành thạo (Good/Easy)',
         synced: 'Đã đẩy Sheet / Anki',
-        activeDays: 'Ngày duy trì',
+        activeDays: 'Ngày có hoạt động',
       },
       ratingSummaryTitle: 'Thống kê mức nhớ (Anki 4 mức)',
-      calendarTitle: "Lịch học · Dec' 2026",
-      clearDay: 'Xem cả tháng',
+      calendarTitle: 'Lịch học theo tháng',
+      calendarSubtitle: 'Ô ngày tự đánh dấu màu & tiến độ dựa theo mục tiêu Nạp từ + Luyện tập/ngày.',
+      todayBtn: 'Tháng hiện tại',
+      legendLoad: 'Nạp từ mới',
+      legendPractice: 'Luyện tập',
+      legendBoth: 'Nạp + Luyện tập',
+      legendGoalMet: 'Đạt mục tiêu ngày',
+      goalMetBadge: 'Đạt mục tiêu',
+      loadedUnit: 'nạp',
+      practicedUnit: 'ôn',
+      clearDay: 'Xem tất cả',
       dayItemsTitle: 'Cụm từ ngày',
-      noDayItems: 'Chưa có cụm từ nào được ghi trong ngày này.',
+      noDayItems: 'Chưa có cụm từ nào được nạp trong ngày này.',
+      showMore: 'Xem thêm',
+      showLess: 'Thu gọn',
+      healthTitle: 'Sức khỏe học tập',
+      healthSubtitle: 'Tổng hợp nhịp nạp từ + tỷ lệ nhớ + độ phủ luyện tập.',
+      healthLoadPace: 'Nhịp đạt mục tiêu',
+      healthVocabMemory: 'Tỷ lệ nhớ (Good/Easy)',
+      healthPracticeCoverage: 'Độ phủ đã luyện tập',
+      trendTitle: 'Xu hướng hoạt động (Activity Trend)',
+      trendSubtitle: 'Đường nét đứt = 100% mục tiêu ngày trong Cài đặt.',
+      trendGoalLine: '100% Mục tiêu ngày',
+      booksTitle: 'Thư mục / Đầu sách nổi bật',
+      booksSubtitle: 'Xếp hạng theo số từ đã nạp, lượt ôn tập và mức thành thạo.',
+      monthlyShelfTitle: 'Nhịp đọc & ôn theo 12 tháng',
+      monthlyShelfSubtitle: 'So sánh lượng từ nạp và lượt luyện tập giữa các tháng trong năm.',
     },
     bridge: {
       subTabSync: 'Đồng bộ 3 App',
@@ -595,7 +648,8 @@ export const TRANSLATIONS: Record<
       },
       shelfMaxLabel: 'Số từ hiển thị',
       allItems: 'Tất cả',
-      dailyGoalLabel: 'Mục tiêu / ngày',
+      dailyGoalLabel: 'Mục tiêu nạp / ngày',
+      dailyPracticeGoalLabel: 'Mục tiêu ôn / ngày',
       chunksPerDay: 'cụm / ngày',
       voiceSectionLabel: 'Giọng đọc tiếng Anh (Toàn app)',
       voiceAccentLabel: 'Giọng vùng',
@@ -754,7 +808,7 @@ export const TRANSLATIONS: Record<
     },
     progress: {
       heading: 'Progress & Study Calendar',
-      subheading: 'Track steady consistency across week, month, quarter, year, and recall ratings.',
+      subheading: 'Track daily word loading and active practice against your two daily Settings goals.',
       periods: {
         week: 'Week',
         month: 'Month',
@@ -762,16 +816,42 @@ export const TRANSLATIONS: Record<
         year: 'Year',
       },
       stats: {
-        captured: 'Chunks Saved',
-        practiced: 'Active Recalls',
-        synced: 'Synced to Sheet/Anki',
+        captured: 'Chunks Loaded',
+        practiced: 'Practice Recalls',
+        goalDays: 'Goal Days',
+        streak: 'Current Streak',
+        mastered: 'Mastered (Good/Easy)',
+        synced: 'Synced Sheet/Anki',
         activeDays: 'Active Days',
       },
       ratingSummaryTitle: 'Anki 4-Level Recall Stats',
-      calendarTitle: "Study Calendar · Dec' 2026",
-      clearDay: 'Show full month',
+      calendarTitle: 'Monthly Study Calendar',
+      calendarSubtitle: 'Day cells reflect your Daily Load + Daily Practice targets from Settings.',
+      todayBtn: 'Current month',
+      legendLoad: 'Loaded chunks',
+      legendPractice: 'Practice recalls',
+      legendBoth: 'Load + Practice',
+      legendGoalMet: 'Daily goal met',
+      goalMetBadge: 'Goal met',
+      loadedUnit: 'load',
+      practicedUnit: 'prac',
+      clearDay: 'Show all',
       dayItemsTitle: 'Chunks on',
-      noDayItems: 'No chunks logged on this day.',
+      noDayItems: 'No chunks loaded on this day.',
+      showMore: 'Show more',
+      showLess: 'Show less',
+      healthTitle: 'Learning Health',
+      healthSubtitle: 'Combined goal pace, memory recall rate, and practice coverage.',
+      healthLoadPace: 'Daily goal pace',
+      healthVocabMemory: 'Vocabulary memory',
+      healthPracticeCoverage: 'Practice coverage',
+      trendTitle: 'Activity Trend',
+      trendSubtitle: 'Dashed line = 100% of daily targets configured in Settings.',
+      trendGoalLine: '100% Daily Target',
+      booksTitle: 'Top Books & Folders',
+      booksSubtitle: 'Ranked by chunks loaded, practice recalls, and mastered items.',
+      monthlyShelfTitle: 'Monthly Reading Shelf',
+      monthlyShelfSubtitle: 'Compare monthly loaded chunks and practice recalls across the year.',
     },
     bridge: {
       subTabSync: '3-App Sync',
@@ -912,7 +992,8 @@ export const TRANSLATIONS: Record<
       },
       shelfMaxLabel: 'Max visible',
       allItems: 'All',
-      dailyGoalLabel: 'Daily target',
+      dailyGoalLabel: 'Daily load target',
+      dailyPracticeGoalLabel: 'Daily practice target',
       chunksPerDay: 'chunks / day',
       voiceSectionLabel: 'English Voice (App-wide)',
       voiceAccentLabel: 'Accent',

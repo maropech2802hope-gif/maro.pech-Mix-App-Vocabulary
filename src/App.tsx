@@ -21,6 +21,7 @@ import {
   AppTab,
   BridgeConfig,
   ChunkItem,
+  DailyActivityEntry,
   KindleParsedCandidate,
   SrsRating,
   VocabFolder,
@@ -39,7 +40,16 @@ const STORAGE_KEYS = {
   chunks: 'maropech_chunks_v2',
   config: 'maropech_config_v2',
   settings: 'maropech_settings_v2',
+  practiceLog: 'maropech_practice_log_v1',
 };
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function loadStorage<T>(key: string, fallback: T): T {
   try {
@@ -71,22 +81,27 @@ export default function App() {
     ...INITIAL_SETTINGS,
     ...loadStorage<Partial<AppSettings>>(STORAGE_KEYS.settings, INITIAL_SETTINGS),
   }));
+  const [practiceLog, setPracticeLog] = useState<Record<string, DailyActivityEntry>>(() =>
+    loadStorage(STORAGE_KEYS.practiceLog, {})
+  );
 
   // Hydrate from high-capacity IndexedDB on mount (migrating existing localStorage smoothly)
   useEffect(() => {
     let active = true;
     (async () => {
-      const [idbFolders, idbChunks, idbConfig, idbSettings] = await Promise.all([
+      const [idbFolders, idbChunks, idbConfig, idbSettings, idbPracticeLog] = await Promise.all([
         idbGet<VocabFolder[]>(STORAGE_KEYS.folders),
         idbGet<ChunkItem[]>(STORAGE_KEYS.chunks),
         idbGet<BridgeConfig>(STORAGE_KEYS.config),
         idbGet<AppSettings>(STORAGE_KEYS.settings),
+        idbGet<Record<string, DailyActivityEntry>>(STORAGE_KEYS.practiceLog),
       ]);
       if (!active) return;
       if (idbFolders) setFolders(idbFolders);
       if (idbChunks) setChunks(idbChunks);
       if (idbConfig) setConfig(idbConfig);
       if (idbSettings) setSettings({ ...INITIAL_SETTINGS, ...idbSettings });
+      if (idbPracticeLog) setPracticeLog(idbPracticeLog);
       setIsHydrated(true);
     })();
     return () => {
@@ -133,6 +148,16 @@ export default function App() {
       // ignore
     }
   }, [settings, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    void idbSet(STORAGE_KEYS.practiceLog, practiceLog);
+    try {
+      localStorage.setItem(STORAGE_KEYS.practiceLog, JSON.stringify(practiceLog));
+    } catch {
+      // ignore
+    }
+  }, [practiceLog, isHydrated]);
 
   const hasCustomBg = Boolean(settings.customBgUrl?.trim());
   const [detectedBgDark, setDetectedBgDark] = useState(false);
@@ -270,7 +295,7 @@ export default function App() {
       ...item,
       folderId: targetFolderId,
       id: `chunk-${Date.now()}`,
-      dateKey: '2026-12-17',
+      dateKey: getTodayDateKey(),
       syncedToSheet: false,
       exportedToAnki: false,
       practicedCount: 0,
@@ -289,6 +314,19 @@ export default function App() {
   };
 
   const handleRatePractice = (id: string, rating: SrsRating) => {
+    const todayKey = getTodayDateKey();
+    setPracticeLog((prev) => {
+      const curr = prev[todayKey] ?? { practiced: 0, again: 0, hard: 0, good: 0, easy: 0 };
+      return {
+        ...prev,
+        [todayKey]: {
+          ...curr,
+          practiced: curr.practiced + 1,
+          [rating]: (curr[rating] ?? 0) + 1,
+        },
+      };
+    });
+
     setChunks((prev) =>
       prev.map((c) => {
         if (c.id !== id) return c;
@@ -764,8 +802,12 @@ export default function App() {
         {activeTab === 'progress' && (
           <ProgressCalendarView
             chunks={chunks}
+            folders={folders}
             language={settings.language}
             palette={palette}
+            dailyLoadGoal={settings.dailyGoal}
+            dailyPracticeGoal={settings.dailyPracticeGoal ?? 10}
+            practiceLog={practiceLog}
           />
         )}
 

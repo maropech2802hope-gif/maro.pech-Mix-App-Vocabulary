@@ -188,6 +188,7 @@ export const INITIAL_SETTINGS: AppSettings = {
   theme: 'sage',
   colorMode: 'light',
   dailyGoal: 5,
+  dailyPracticeGoal: 10,
   shelfDisplayMode: 'spines',
   shelfMaxItems: 8,
   customBgUrl: '',
