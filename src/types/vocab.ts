@@ -42,6 +42,10 @@ export interface ChunkItem {
   needsNotion?: boolean;
   notionReason?: string;
   kindleBook?: string;
+  ipa?: string;
+  posCefr?: string;
+  shortMeaningEn?: string;
+  fullDefEn?: string;
   practicedCount: number;
   lastRating?: SrsRating;
   ratingHistory?: Record<SrsRating, number>;
@@ -56,6 +60,8 @@ export interface KindleParsedCandidate {
   meaning: string;
   bookTitle: string;
   author?: string;
+  pageOrLoc?: string;
+  userNote?: string;
   dateKey: string;
   pass: StudyPass;
   needsNotion: boolean;

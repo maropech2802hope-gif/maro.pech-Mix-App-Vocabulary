@@ -677,6 +677,13 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                       <h3 className="mt-1 font-editorial text-2xl font-semibold">
                         “{activeChunk.chunk}”
                       </h3>
+                      {(activeChunk.ipa || activeChunk.posCefr) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" style={{ color: palette.inkMuted }}>
+                          {activeChunk.ipa && <span className="font-mono">{activeChunk.ipa}</span>}
+                          {activeChunk.ipa && activeChunk.posCefr && <span aria-hidden="true">·</span>}
+                          {activeChunk.posCefr && <span className="font-medium">{activeChunk.posCefr}</span>}
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -704,11 +711,21 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
-                    <div style={{ backgroundColor: palette.bgTintA }} className="rounded-xl p-3">
+                    <div style={{ backgroundColor: palette.bgTintA }} className="rounded-xl p-3 space-y-1">
                       <span style={{ color: palette.inkMuted }} className="block">
                         {t.shelf.meaningLabel}
                       </span>
-                      <span className="mt-0.5 block font-semibold">{activeChunk.meaning}</span>
+                      <span className="block font-semibold">{activeChunk.meaning}</span>
+                      {activeChunk.shortMeaningEn && (
+                        <span className="block text-[11px]" style={{ color: palette.inkMuted }}>
+                          EN: {activeChunk.shortMeaningEn}
+                        </span>
+                      )}
+                      {activeChunk.fullDefEn && activeChunk.fullDefEn !== activeChunk.shortMeaningEn && (
+                        <span className="block text-[11px] opacity-80" style={{ color: palette.inkMuted }}>
+                          {activeChunk.fullDefEn}
+                        </span>
+                      )}
                     </div>
                     <div style={{ backgroundColor: palette.bgTintB }} className="rounded-xl p-3">
                       <span style={{ color: palette.inkMuted }} className="block">

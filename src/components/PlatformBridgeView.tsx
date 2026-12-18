@@ -63,12 +63,42 @@ function extractNotionPageId(rawUrl: string): string | null {
 const APPS_SCRIPT_SNIPPET = `var HEADERS = [
   "ID", "Date", "Chunk", "Context Sentence", "Meaning",
   "Usage & Notes", "Folder", "Folder Tag", "Stage",
-  "Practiced", "Last Rating", "Notion Flag", "Source"
+  "Practiced", "Last Rating", "Notion Flag", "Source",
+  "IPA", "POS & CEFR", "Short Meaning (EN)", "Full Definition (EN)"
 ];
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu("✨ maro.pech")
+    .addItem("🔍 Tự điền Nghĩa / IPA / CEFR / Vietsub (25 dòng)", "menuEnrich25")
+    .addItem("⚡ Tự điền thêm 60 dòng trống", "menuEnrich60")
+    .addItem("🔄 Tạo / kiểm tra 17 cột chuẩn", "setupSheet")
+    .addToUi();
+}
+
+function menuEnrich25() { runEnrichToast(25); }
+function menuEnrich60() { runEnrichToast(60); }
+
+function runEnrichToast(limit) {
+  var res = enrichSheetRows(limit);
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    "Đã điền " + res.enriched + " dòng (còn " + res.remaining + " dòng chưa điền).",
+    "maro.pech",
+    6
+  );
+}
 
 function setupSheet() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   ensureHeaders(sheet);
+  try {
+    var token = PropertiesService.getScriptProperties().getProperty("NOTION_TOKEN") || "";
+    UrlFetchApp.fetch("https://api.notion.com/v1/users/me", {
+      method: "get",
+      muteHttpExceptions: true,
+      headers: token ? { "Authorization": "Bearer " + token, "Notion-Version": "2022-06-28" } : {}
+    });
+  } catch (err) {}
 }
 
 function ensureHeaders(sheet) {
@@ -76,12 +106,35 @@ function ensureHeaders(sheet) {
     sheet.appendRow(HEADERS);
     sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight("bold");
     sheet.setFrozenRows(1);
+    return;
+  }
+  var lastCol = sheet.getLastColumn();
+  if (lastCol < HEADERS.length) {
+    for (var c = lastCol + 1; c <= HEADERS.length; c++) {
+      sheet.getRange(1, c).setValue(HEADERS[c - 1]).setFontWeight("bold");
+    }
   }
 }
 
 function jsonOut(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function isPlaceholderMeaning(m) {
+  var s = String(m || "").trim().toLowerCase();
+  if (!s) return true;
+  return s.indexOf("highlight cụm từ kindle") === 0 ||
+    s.indexOf("highlight câu dài") === 0 ||
+    s.indexOf("tra từ trong kindle") === 0 ||
+    s.indexOf("kindle vocabulary builder") === 0 ||
+    s.indexOf("kindle phrase highlight") === 0 ||
+    s.indexOf("long highlight") === 0 ||
+    s.indexOf("đồng bộ từ kindle") === 0 ||
+    s.indexOf("synced from kindle") === 0 ||
+    s.indexOf("added in notion") === 0 ||
+    s.indexOf("from google sheet") === 0 ||
+    /từ gốc kindle|kindle stem/i.test(s);
 }
 
 function upsertSheetRows(sheet, items) {
@@ -92,16 +145,26 @@ function upsertSheetRows(sheet, items) {
     var rowId = String(values[r][0] || "").trim();
     var rowChunk = String(values[r][2] || "").trim().toLowerCase();
     var rowFolder = String(values[r][6] || "").trim().toLowerCase();
-    if (rowId) indexByKey["id:" + rowId] = r + 1;
-    if (rowChunk) indexByKey["cf:" + rowChunk + "::" + rowFolder] = r + 1;
+    if (rowId) indexByKey["id:" + rowId] = r;
+    if (rowChunk) indexByKey["cf:" + rowChunk + "::" + rowFolder] = r;
   }
   items.forEach(function(it) {
+    var rIdx = indexByKey["id:" + (it.id || "")];
+    if (rIdx === undefined) {
+      rIdx = indexByKey["cf:" + String(it.chunk || "").trim().toLowerCase() + "::" + String(it.topic || "").trim().toLowerCase()];
+    }
+    var existingRow = rIdx !== undefined ? values[rIdx] : null;
+    var existingMeaning = existingRow ? String(existingRow[4] || "").trim() : "";
+    var finalMeaning = it.meaning || "";
+    if (existingMeaning && !isPlaceholderMeaning(existingMeaning) && isPlaceholderMeaning(finalMeaning)) {
+      finalMeaning = existingMeaning;
+    }
     var row = [
       it.id || "",
       it.dateKey || "",
       it.chunk || "",
       it.sentence || "",
-      it.meaning || "",
+      finalMeaning,
       it.usage || "",
       it.topic || "General",
       it.folderTag || "General",
@@ -109,16 +172,181 @@ function upsertSheetRows(sheet, items) {
       Number(it.practicedCount || 0),
       it.lastRating || "",
       it.notionStatus || "",
-      it.sourceLabel || ""
+      it.sourceLabel || "",
+      it.ipa || (existingRow ? existingRow[13] || "" : ""),
+      it.posCefr || (existingRow ? existingRow[14] || "" : ""),
+      it.shortMeaningEn || (existingRow ? existingRow[15] || "" : ""),
+      it.fullDefEn || (existingRow ? existingRow[16] || "" : "")
     ];
-    var matchRow = indexByKey["id:" + (it.id || "")] ||
-      indexByKey["cf:" + String(it.chunk || "").trim().toLowerCase() + "::" + String(it.topic || "").trim().toLowerCase()];
-    if (matchRow) {
-      sheet.getRange(matchRow, 1, 1, HEADERS.length).setValues([row]);
+    if (rIdx !== undefined) {
+      sheet.getRange(rIdx + 1, 1, 1, HEADERS.length).setValues([row]);
     } else {
       sheet.appendRow(row);
     }
   });
+}
+
+function posToVi(pos) {
+  var p = String(pos || "").toLowerCase();
+  if (p === "noun") return "Danh từ";
+  if (p === "verb") return "Động từ";
+  if (p === "adjective") return "Tính từ";
+  if (p === "adverb") return "Trạng từ";
+  if (p === "preposition") return "Giới từ";
+  if (p === "conjunction") return "Liên từ";
+  return p || "Cụm từ";
+}
+
+function estimateCefr(phrase, defLen) {
+  var clean = String(phrase || "").trim().toLowerCase();
+  var words = clean.split(/\\s+/);
+  if (words.length >= 3) return "B2-C1";
+  var len = clean.length;
+  if (len <= 5 && defLen < 60) return "B1";
+  if (len >= 11 || /(osity|acious|aneous|mble|quish|phany|tude|scent|cynic|antagon|dispar|sanct)/.test(clean)) return "C1";
+  if (len >= 8) return "B2";
+  return "B1";
+}
+
+function simplifyDefA2B1(def) {
+  var s = String(def || "").trim();
+  if (!s) return "";
+  s = s.replace(/\\s*\\([^)]*\\)/g, "").split(";")[0].trim();
+  var words = s.split(/\\s+/);
+  if (words.length > 13) s = words.slice(0, 13).join(" ") + "...";
+  return s;
+}
+
+function fetchFreeDictInfo(chunk, sentence) {
+  var clean = String(chunk || "").replace(/[“”".,!?;:()]+/g, "").trim();
+  var firstWord = clean.split(/\\s+/)[0].toLowerCase();
+  var ipa = "";
+  var posVi = "";
+  var fullDefEn = "";
+  var shortEn = "";
+  try {
+    if (firstWord && clean.split(/\\s+/).length <= 2) {
+      var res = UrlFetchApp.fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(clean.toLowerCase()), { muteHttpExceptions: true });
+      if (res.getResponseCode() >= 400 && clean.indexOf(" ") !== -1) {
+        res = UrlFetchApp.fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(firstWord), { muteHttpExceptions: true });
+      }
+      if (res.getResponseCode() === 200) {
+        var arr = JSON.parse(res.getContentText() || "[]");
+        var entry = arr[0];
+        if (entry) {
+          ipa = entry.phonetic || "";
+          if (!ipa && entry.phonetics) {
+            for (var i = 0; i < entry.phonetics.length; i++) {
+              if (entry.phonetics[i].text) { ipa = entry.phonetics[i].text; break; }
+            }
+          }
+          if (entry.meanings && entry.meanings.length) {
+            var m = entry.meanings[0];
+            posVi = posToVi(m.partOfSpeech);
+            if (m.definitions && m.definitions.length) {
+              fullDefEn = String(m.definitions[0].definition || "").trim();
+              shortEn = simplifyDefA2B1(fullDefEn);
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {}
+
+  var meaningVi = "";
+  try {
+    meaningVi = LanguageApp.translate(clean, "en", "vi");
+    if (!shortEn && sentence && sentence.toLowerCase() !== clean.toLowerCase()) {
+      shortEn = simplifyDefA2B1(sentence);
+    }
+  } catch (err) {}
+
+  var cefr = estimateCefr(clean, fullDefEn.length);
+  return {
+    ipa: ipa,
+    posCefr: (posVi || "Cụm từ") + " · " + cefr,
+    shortMeaningEn: shortEn || clean,
+    fullDefEn: fullDefEn || "",
+    meaningVi: meaningVi || clean
+  };
+}
+
+function enrichBatchWithGemini(batch, apiKey) {
+  var prompt = "For each English word/chunk and context sentence below, return a JSON array of objects with exact keys: index (number), ipa (string), posCefr (Vietnamese POS + CEFR e.g. 'Tính từ · C1'), shortMeaningEn (short definition written using ONLY simple A2-B1 English words), fullDefEn (full dictionary definition in English), meaningVi (natural Vietnamese meaning in this context). Input: " + JSON.stringify(batch);
+  var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
+  var res = UrlFetchApp.fetch(url, {
+    method: "post",
+    muteHttpExceptions: true,
+    contentType: "application/json",
+    payload: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json" }
+    })
+  });
+  if (res.getResponseCode() >= 300) return null;
+  var json = JSON.parse(res.getContentText() || "{}");
+  var txt = json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] ? json.candidates[0].content.parts[0].text : "[]";
+  return JSON.parse(txt);
+}
+
+function enrichSheetRows(limit) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  ensureHeaders(sheet);
+  var values = sheet.getDataRange().getValues();
+  var maxCount = Number(limit || 25);
+  var candidates = [];
+
+  for (var r = 1; r < values.length; r++) {
+    var chunk = String(values[r][2] || "").trim();
+    if (!chunk) continue;
+    var sentence = String(values[r][3] || "").trim();
+    var meaning = String(values[r][4] || "").trim();
+    var ipa = String(values[r][13] || "").trim();
+    var shortEn = String(values[r][15] || "").trim();
+    if (isPlaceholderMeaning(meaning) || !ipa || !shortEn) {
+      candidates.push({ rowIdx: r, chunk: chunk, sentence: sentence, meaning: meaning });
+    }
+  }
+
+  var slice = candidates.slice(0, maxCount);
+  var geminiKey = PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY") || "";
+  var geminiMap = {};
+  if (geminiKey && slice.length > 0) {
+    try {
+      for (var g = 0; g < slice.length; g += 15) {
+        var sub = slice.slice(g, g + 15).map(function(it, idx) {
+          return { index: g + idx, chunk: it.chunk, sentence: it.sentence };
+        });
+        var aiRes = enrichBatchWithGemini(sub, geminiKey);
+        if (Array.isArray(aiRes)) {
+          aiRes.forEach(function(item) { geminiMap[item.index] = item; });
+        }
+      }
+    } catch (err) {}
+  }
+
+  var enriched = 0;
+  slice.forEach(function(item, idx) {
+    var info = geminiMap[idx] || fetchFreeDictInfo(item.chunk, item.sentence);
+    var rNum = item.rowIdx + 1;
+    var currentRow = values[item.rowIdx];
+    var nextMeaning = isPlaceholderMeaning(item.meaning) && info.meaningVi ? info.meaningVi : (currentRow[4] || info.meaningVi || "");
+    sheet.getRange(rNum, 5).setValue(nextMeaning);
+    sheet.getRange(rNum, 14, 1, 4).setValues([[
+      currentRow[13] || info.ipa || "",
+      currentRow[14] || info.posCefr || "",
+      currentRow[15] || info.shortMeaningEn || "",
+      currentRow[16] || info.fullDefEn || ""
+    ]]);
+    enriched += 1;
+  });
+
+  return {
+    status: "ok",
+    enriched: enriched,
+    remaining: Math.max(0, candidates.length - slice.length),
+    usedGemini: Boolean(geminiKey)
+  };
 }
 
 function formatNotionUuid(raw) {
@@ -483,6 +711,9 @@ function doPost(e) {
     if (payload && payload.action === "pushNotion") {
       return jsonOut(pushNotionFolders(payload.rootPageId, payload.items || []));
     }
+    if (payload && payload.action === "enrichSheet") {
+      return jsonOut(enrichSheetRows(payload.limit || 25));
+    }
     return jsonOut({ status: "error", message: "Unknown POST action." });
   } catch (err) {
     return jsonOut({ status: "error", message: String(err && err.message ? err.message : err) });
@@ -613,6 +844,10 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
       'Last Rating',
       'Notion Flag',
       'Source',
+      'IPA',
+      'POS & CEFR',
+      'Short Meaning (EN)',
+      'Full Definition (EN)',
     ].join('\t');
     const folderTagMap = new Map(folders.map((f) => [f.id, f.tag]));
     const rows = chunks.map((c) =>
@@ -630,6 +865,10 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
         c.lastRating ?? '',
         c.exportedToNotion ? 'DONE' : c.needsNotion ? 'YES' : '',
         c.sourceLabel,
+        c.ipa ?? '',
+        c.posCefr ?? '',
+        c.shortMeaningEn ?? '',
+        c.fullDefEn ?? '',
       ]
         .map((s) => String(s).replace(/\t|\n/g, ' '))
         .join('\t')
@@ -652,28 +891,56 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
   };
 
   const handleKindleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     setKindleError(null);
     setKindleSuccess(null);
     try {
-      const lower = file.name.toLowerCase();
-      let parsed: KindleParsedCandidate[] = [];
-      if (lower.endsWith('.db') || lower.endsWith('.sqlite')) {
-        const buf = await file.arrayBuffer();
-        parsed = await parseKindleVocabDb(buf, chunks, language);
-      } else {
-        const text = await file.text();
-        if (text.includes('==========')) {
-          parsed = parseKindleClippings(text, chunks, language);
+      const merged: KindleParsedCandidate[] = [];
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.db') || lower.endsWith('.sqlite')) {
+          const buf = await file.arrayBuffer();
+          const parsed = await parseKindleVocabDb(buf, chunks, language);
+          merged.push(...parsed);
         } else {
-          parsed = parseKindleCsvOrLines(text, chunks, language);
+          const text = await file.text();
+          if (text.includes('==========')) {
+            merged.push(...parseKindleClippings(text, chunks, language));
+          } else {
+            merged.push(...parseKindleCsvOrLines(text, chunks, language));
+          }
         }
       }
-      if (parsed.length === 0) {
+      // If user selected both vocab.db and My Clippings.txt together, enrich bare Clippings entries with vocab.db full sentences
+      const dbSentenceByWord = new Map<string, KindleParsedCandidate>();
+      for (const item of merged) {
+        if (item.sourceKind === 'vocab_db' && item.fullUsage.length > item.chunk.length + 6) {
+          dbSentenceByWord.set(item.chunk.toLowerCase(), item);
+        }
+      }
+      const deduped = new Map<string, KindleParsedCandidate>();
+      for (const item of merged) {
+        const k = item.chunk.trim().toLowerCase();
+        const dbMatch = dbSentenceByWord.get(k);
+        if (dbMatch && item.sourceKind === 'clippings') {
+          const mergedItem: KindleParsedCandidate = {
+            ...item,
+            contextBefore: item.fullUsage.length <= item.chunk.length + 4 ? dbMatch.contextBefore : item.contextBefore,
+            contextAfter: item.fullUsage.length <= item.chunk.length + 4 ? dbMatch.contextAfter : item.contextAfter,
+            fullUsage: item.fullUsage.length <= item.chunk.length + 4 ? dbMatch.fullUsage : item.fullUsage,
+          };
+          deduped.set(k, mergedItem);
+        } else if (!deduped.has(k)) {
+          deduped.set(k, item);
+        }
+      }
+
+      const finalParsed = Array.from(deduped.values());
+      if (finalParsed.length === 0) {
         setKindleError(t.bridge.kindle.parseError);
       } else {
-        setKindleCandidates(parsed);
+        setKindleCandidates(finalParsed);
       }
     } catch {
       setKindleError(t.bridge.kindle.parseError);
@@ -766,6 +1033,10 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
       lastRating: c.lastRating ?? '',
       notionStatus: c.exportedToNotion ? 'DONE' : c.needsNotion ? 'YES' : '',
       sourceLabel: c.sourceLabel,
+      ipa: c.ipa ?? '',
+      posCefr: c.posCefr ?? '',
+      shortMeaningEn: c.shortMeaningEn ?? '',
+      fullDefEn: c.fullDefEn ?? '',
     }));
     try {
       const res = await fetch(config.sheetWebhookUrl.trim(), {
@@ -1020,6 +1291,10 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
           const validRating = VALID_RATINGS.includes(rawRating) ? rawRating : undefined;
           const notionRaw = isV2 ? String(r[11] || '').trim().toUpperCase() : '';
           const sourceLabel = isV2 && r[12] ? String(r[12]).trim() : 'Google Sheet';
+          const ipa = r.length >= 14 && r[13] ? String(r[13]).trim() : undefined;
+          const posCefr = r.length >= 15 && r[14] ? String(r[14]).trim() : undefined;
+          const shortMeaningEn = r.length >= 16 && r[15] ? String(r[15]).trim() : undefined;
+          const fullDefEn = r.length >= 17 && r[16] ? String(r[16]).trim() : undefined;
 
           const idx = sentence.toLowerCase().indexOf(chunk.toLowerCase());
           const cleanDate = /^\d{4}-\d{2}-\d{2}/.test(rawDate)
@@ -1032,8 +1307,8 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
             folderTag,
             dateKey: cleanDate,
             chunk,
-            contextBefore: idx >= 0 ? sentence.slice(0, idx) : `${sentence} (`,
-            contextAfter: idx >= 0 ? sentence.slice(idx + chunk.length) : ')',
+            contextBefore: idx >= 0 ? sentence.slice(0, idx) : sentence.toLowerCase() === chunk.toLowerCase() ? '' : `${sentence} (`,
+            contextAfter: idx >= 0 ? sentence.slice(idx + chunk.length) : sentence.toLowerCase() === chunk.toLowerCase() ? '' : ')',
             meaning,
             usageNote,
             topic,
@@ -1045,6 +1320,10 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
             exportedToAnki: false,
             needsNotion: notionRaw === 'YES' || notionRaw === 'DONE',
             exportedToNotion: notionRaw === 'DONE',
+            ipa,
+            posCefr,
+            shortMeaningEn,
+            fullDefEn,
             practicedCount: practiced,
             lastRating: validRating,
             ratingHistory: {
@@ -1070,6 +1349,49 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
         language === 'vi'
           ? 'Không đọc được (hãy bật quyền Anyone trên Apps Script).'
           : 'Could not read (set Apps Script access to Anyone).'
+      );
+    }
+  };
+
+  const handleEnrichGoogleSheet = async () => {
+    if (!config.sheetWebhookUrl.trim()) return;
+    setSheetStatus(
+      language === 'vi'
+        ? 'Đang tự động tra Từ điển, IPA, CEFR & Nghĩa Việt cho tối đa 25 dòng trên Sheet...'
+        : 'Auto-filling IPA, CEFR, Simple EN & Vietnamese meaning for up to 25 rows...'
+    );
+    try {
+      const res = await fetch(config.sheetWebhookUrl.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'enrichSheet', limit: 25 }),
+      });
+      const json = (await res.json()) as {
+        status?: string;
+        message?: string;
+        enriched?: number;
+        remaining?: number;
+      };
+      if (json.status !== 'ok') {
+        setSheetStatus(
+          json.message ||
+            (language === 'vi'
+              ? 'Hãy cập nhật code Apps Script mới (17 cột) và Deploy New version trước nhé.'
+              : 'Update Apps Script to the new 17-col script and deploy a New version first.')
+        );
+        return;
+      }
+      await handlePullFromGoogleSheet();
+      setSheetStatus(
+        language === 'vi'
+          ? `Đã điền nghĩa/IPA cho ${json.enriched ?? 0} từ (còn ${json.remaining ?? 0} từ chưa điền) và nạp lại về App!`
+          : `Enriched ${json.enriched ?? 0} rows (${json.remaining ?? 0} remaining) and synced back to App!`
+      );
+    } catch {
+      setSheetStatus(
+        language === 'vi'
+          ? 'Không gọi được hàm tự điền trên Apps Script (kiểm tra Deploy New version).'
+          : 'Could not run auto-fill on Apps Script (check New version deployment).'
       );
     }
   };
@@ -1158,6 +1480,7 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
                   <span>{t.bridge.kindle.uploadBtn}</span>
                   <input
                     type="file"
+                    multiple
                     accept=".db,.sqlite,.txt,.csv,.tsv"
                     onChange={handleKindleFileUpload}
                     className="hidden"
@@ -1304,10 +1627,12 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
                                 {item.chunk}
                               </span>
                               <span style={{ color: palette.inkMuted }}>
-                                · {item.bookTitle} {folderExists ? '' : '(+ Folder)'} · {item.dateKey}
+                                · {item.bookTitle} {folderExists ? '' : '(+ Folder)'}
+                                {item.pageOrLoc ? ` · ${item.pageOrLoc}` : ''} · {item.dateKey}
                               </span>
                             </div>
                             <div className="text-xs line-clamp-2" style={{ color: palette.inkMuted }}>
+                              {item.userNote ? `[Note: ${item.userNote}] · ` : ''}
                               {item.fullUsage}
                             </div>
                           </div>
@@ -1451,6 +1776,16 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
                 {t.bridge.pullSheet}
               </button>
             </div>
+            <button
+              type="button"
+              disabled={!config.sheetWebhookUrl.trim()}
+              onClick={handleEnrichGoogleSheet}
+              style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {t.bridge.enrichSheet}
+            </button>
             <button
               type="button"
               disabled={!config.sheetWebhookUrl.trim()}

@@ -159,6 +159,7 @@ export const TRANSLATIONS: Record<
       pushSheet: string;
       pushAllSheet: string;
       pullSheet: string;
+      enrichSheet: string;
       copyTsv: string;
       sheetSetupSteps: [string, string, string, string];
       ankiTitle: string;
@@ -431,12 +432,13 @@ export const TRANSLATIONS: Record<
       pushSheet: 'Đẩy Sheet',
       pushAllSheet: 'Đồng bộ toàn bộ lên Sheet',
       pullSheet: 'Kéo về máy',
-      copyTsv: 'Copy TSV dán thủ công (13 cột)',
+      enrichSheet: 'Tự điền Nghĩa / IPA / Vietsub',
+      copyTsv: 'Copy TSV dán thủ công (17 cột)',
       sheetSetupSteps: [
         '1. Tạo Google Sheet mới → chọn Tiện ích mở rộng → Apps Script.',
         '2. Xóa hết code cũ, dán toàn bộ code bên trên vào và bấm Lưu (Ctrl+S).',
-        '3. Có thể bấm Run hàm setupSheet để tạo sẵn cột tiêu đề (không bấm Run hàm doPost). Sau đó bấm Deploy → New deployment → Type: Web app → Who has access: Anyone.',
-        '4. Copy đường link /exec dán vào ô trên rồi bấm Đồng bộ toàn bộ lên Sheet — dữ liệu chuẩn 13 cột, không bao giờ trùng dòng.',
+        '3. Bấm Run hàm setupSheet (không bấm Run doPost) để cấp quyền Sheet & kết nối ngoài. (Mẹo: nếu có GEMINI_API_KEY thì thêm vào Script Properties để định nghĩa A2/B1 thông minh hơn; không có vẫn tự dùng Từ điển + Dịch Việt miễn phí).',
+        '4. Bấm Deploy → New deployment (hoặc Manage deployments → Edit → New version) → Web app → Anyone, copy link /exec dán vào ô trên.',
       ],
       ankiTitle: 'AnkiMobile (iPad)',
       ankiRole: '02 · Ôn ngắt quãng',
@@ -721,12 +723,13 @@ export const TRANSLATIONS: Record<
       pushSheet: 'Push Sheet',
       pushAllSheet: 'Sync all rows to Sheet',
       pullSheet: 'Pull from Sheet',
-      copyTsv: 'Copy TSV manually (13 cols)',
+      enrichSheet: 'Auto-fill IPA / CEFR / Meaning',
+      copyTsv: 'Copy TSV manually (17 cols)',
       sheetSetupSteps: [
         '1. Open a new Google Sheet → Extensions → Apps Script.',
-        '2. Clear all old code, paste the snippet above, and Save (Ctrl+S).',
-        '3. Optional: Run setupSheet once to create headers (never Run doPost directly). Then click Deploy → New deployment → Type: Web app → Who has access: Anyone.',
-        '4. Paste the /exec URL above and click Sync all rows to Sheet — 13 standard columns, zero duplicates.',
+        '2. Clear old code, paste the snippet above, and Save (Ctrl+S).',
+        '3. Run setupSheet once (never Run doPost) to grant Sheet & external API access. (Optional: add GEMINI_API_KEY in Script Properties for A2/B1 simplified EN definitions; otherwise free Dictionary API + Google Translate runs automatically.)',
+        '4. Click Deploy → New deployment (or Manage deployments → Edit → New version) → Web app → Anyone, and paste the /exec URL above.',
       ],
       ankiTitle: 'AnkiMobile (iPad)',
       ankiRole: '02 · Spaced Repetition',

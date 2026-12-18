@@ -384,8 +384,14 @@ export default function App() {
           updated.set(existing.id, {
             ...existing,
             folderId: item.folderId,
+            contextBefore: item.contextBefore || existing.contextBefore,
+            contextAfter: item.contextAfter || existing.contextAfter,
             meaning: item.meaning || existing.meaning,
             usageNote: item.usageNote || existing.usageNote,
+            ipa: item.ipa || existing.ipa,
+            posCefr: item.posCefr || existing.posCefr,
+            shortMeaningEn: item.shortMeaningEn || existing.shortMeaningEn,
+            fullDefEn: item.fullDefEn || existing.fullDefEn,
             practicedCount: Math.max(existing.practicedCount, item.practicedCount),
             lastRating: item.lastRating ?? existing.lastRating,
             needsNotion: item.needsNotion ?? existing.needsNotion,
@@ -505,7 +511,7 @@ export default function App() {
       folderLookup.set(f.name.trim().toLowerCase(), f.id);
     }
 
-    const newChunks: ChunkItem[] = items.map((item, idx) => {
+    const mapped: ChunkItem[] = items.map((item, idx) => {
       const bookKey = item.bookTitle.trim().toLowerCase();
       let folderId = folderLookup.get(bookKey);
       if (!folderId) {
@@ -522,6 +528,20 @@ export default function App() {
         folderLookup.set(bookKey, folderId);
       }
 
+      const usageParts: string[] = [];
+      if (item.userNote) usageParts.push(`Note: ${item.userNote}`);
+      const locTag = [item.bookTitle, item.pageOrLoc].filter(Boolean).join(' · ');
+      if (locTag) usageParts.push(locTag);
+      const hasSentence =
+        item.fullUsage &&
+        item.fullUsage.trim().toLowerCase() !== item.chunk.trim().toLowerCase();
+      if (hasSentence) {
+        usageParts.push(`"${item.fullUsage.trim()}"`);
+      }
+      if (item.needsNotion && item.notionReason) {
+        usageParts.push(item.notionReason);
+      }
+
       return {
         id: `chunk-kindle-${Date.now()}-${idx}`,
         folderId,
@@ -529,11 +549,9 @@ export default function App() {
         contextBefore: item.contextBefore,
         contextAfter: item.contextAfter,
         meaning: item.meaning,
-        usageNote: item.needsNotion
-          ? `${item.bookTitle} · ${item.notionReason ?? 'Notion review'}`
-          : `${item.bookTitle} · Kindle`,
+        usageNote: usageParts.join(' — ') || `${item.bookTitle} · Kindle`,
         topic: item.bookTitle,
-        sourceLabel: 'Kindle',
+        sourceLabel: item.sourceKind === 'vocab_db' ? 'Kindle vocab.db' : 'Kindle Clippings',
         pass: item.pass,
         distractors: ['routine phrase', 'common idiom', 'brief note'],
         colorHex: palette.accent,
@@ -550,7 +568,45 @@ export default function App() {
     });
 
     setFolders(nextFolders);
-    setChunks((prev) => [...newChunks, ...prev]);
+    setChunks((prev) => {
+      const existingByKey = new Map(
+        prev.map((c) => [`${c.chunk.trim().toLowerCase()}::${c.topic.trim().toLowerCase()}`, c])
+      );
+      const existingByWord = new Map(
+        prev.map((c) => [c.chunk.trim().toLowerCase(), c])
+      );
+      const upgrades = new Map<string, ChunkItem>();
+      const brandNew: ChunkItem[] = [];
+
+      for (const item of mapped) {
+        const key = `${item.chunk.trim().toLowerCase()}::${item.topic.trim().toLowerCase()}`;
+        const existing = existingByKey.get(key) ?? existingByWord.get(item.chunk.trim().toLowerCase());
+        if (existing) {
+          const oldSentence = `${existing.contextBefore}${existing.chunk}${existing.contextAfter}`.trim();
+          const newSentence = `${item.contextBefore}${item.chunk}${item.contextAfter}`.trim();
+          const betterSentence = newSentence.length > oldSentence.length + 4;
+          const betterUsage = item.usageNote.length > existing.usageNote.length;
+          const genericMeaning =
+            existing.meaning.includes('Kindle') && !item.meaning.includes('Kindle');
+          if (betterSentence || betterUsage || genericMeaning) {
+            upgrades.set(existing.id, {
+              ...existing,
+              contextBefore: betterSentence ? item.contextBefore : existing.contextBefore,
+              contextAfter: betterSentence ? item.contextAfter : existing.contextAfter,
+              usageNote: betterUsage ? item.usageNote : existing.usageNote,
+              meaning: genericMeaning ? item.meaning : existing.meaning,
+              sourceLabel: item.sourceLabel,
+              syncedToSheet: false,
+            });
+          }
+        } else {
+          brandNew.push(item);
+        }
+      }
+
+      const merged = prev.map((c) => upgrades.get(c.id) ?? c);
+      return [...brandNew, ...merged];
+    });
   };
 
   const handleResetSample = () => {

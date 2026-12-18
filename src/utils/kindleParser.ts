@@ -53,8 +53,8 @@ function splitChunkInContext(chunk: string, fullUsage: string): {
 } {
   const cleanChunk = chunk.trim();
   const usage = fullUsage.trim();
-  if (!usage) {
-    return { contextBefore: 'Seen in context: ', contextAfter: '.' };
+  if (!usage || usage.toLowerCase() === cleanChunk.toLowerCase()) {
+    return { contextBefore: '', contextAfter: '' };
   }
   const escaped = cleanChunk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const idx = usage.search(new RegExp(escaped, 'i'));
@@ -89,8 +89,17 @@ function parseLooseDate(raw: string): string {
   return '2026-12-17';
 }
 
-function makeExistingKeySet(existingChunks: ChunkItem[]): Set<string> {
-  return new Set(existingChunks.map((c) => c.chunk.trim().toLowerCase()));
+function makeExistingLookup(existingChunks: ChunkItem[]) {
+  const byChunk = new Map<string, ChunkItem>();
+  for (const c of existingChunks) {
+    byChunk.set(c.chunk.trim().toLowerCase(), c);
+  }
+  return byChunk;
+}
+
+function isBareWordSentence(existing: ChunkItem): boolean {
+  const full = `${existing.contextBefore}${existing.chunk}${existing.contextAfter}`.trim();
+  return full.toLowerCase() === existing.chunk.trim().toLowerCase() || full.length <= existing.chunk.trim().length + 4;
 }
 
 export async function parseKindleVocabDb(
@@ -108,7 +117,7 @@ export async function parseKindleVocabDb(
   });
 
   const db = new SQL.Database(new Uint8Array(buffer));
-  const existingKeys = makeExistingKeySet(existingChunks);
+  const existingMap = makeExistingLookup(existingChunks);
 
   try {
     const query = `
@@ -155,7 +164,9 @@ export async function parseKindleVocabDb(
         usage || target,
         language
       );
-      const isDuplicate = existingKeys.has(target.toLowerCase());
+      const existing = existingMap.get(target.toLowerCase());
+      const hasBetterSentence = Boolean(existing && isBareWordSentence(existing) && usage.length > target.length + 8);
+      const isDuplicate = Boolean(existing && !hasBetterSentence);
 
       out.push({
         id: `kdb-${Date.now()}-${index}`,
@@ -164,12 +175,13 @@ export async function parseKindleVocabDb(
         contextAfter,
         fullUsage: usage || target,
         meaning: stem && stem.toLowerCase() !== target.toLowerCase()
-          ? `${stem} · ${language === 'vi' ? 'Từ điển Kindle' : 'Kindle lookup'}`
+          ? `${stem} · ${language === 'vi' ? 'Từ gốc Kindle' : 'Kindle stem'}`
           : language === 'vi'
           ? 'Tra từ trong Kindle Vocabulary Builder'
           : 'Kindle Vocabulary Builder lookup',
         bookTitle,
         author,
+        pageOrLoc: 'Kindle Vocabulary Builder (vocab.db)',
         dateKey: timestampToDateKey(ts),
         pass: needsNotion ? 'pass2' : target.split(/\s+/).length <= 2 && usage.length < 120 ? 'pass1' : 'pass2',
         needsNotion,
@@ -186,6 +198,39 @@ export async function parseKindleVocabDb(
   }
 }
 
+interface ParsedMetaInfo {
+  isNote: boolean;
+  page?: string;
+  locStart?: number;
+  locEnd?: number;
+  pageOrLoc: string;
+  dateKey: string;
+}
+
+function parseClipMeta(metaLine: string): ParsedMetaInfo {
+  const isNote = /\b(Note|Ghi chú)\b/i.test(metaLine);
+  const pageMatch = metaLine.match(/(?:page|trang|p\.)\s*(\d+)/i);
+  const locMatch = metaLine.match(/(?:Location|Loc\.?|Vị trí)\s*(\d+)(?:-(\d+))?/i);
+  const dateMatch = metaLine.match(/Added on\s+(.+)$/i);
+
+  const page = pageMatch ? pageMatch[1] : undefined;
+  const locStart = locMatch ? Number(locMatch[1]) : undefined;
+  const locEnd = locMatch ? Number(locMatch[2] ?? locMatch[1]) : undefined;
+  const parts: string[] = [];
+  if (page) parts.push(`p.${page}`);
+  if (locStart !== undefined) {
+    parts.push(locEnd && locEnd !== locStart ? `Loc ${locStart}-${locEnd}` : `Loc ${locStart}`);
+  }
+  return {
+    isNote,
+    page,
+    locStart,
+    locEnd,
+    pageOrLoc: parts.join(' · '),
+    dateKey: dateMatch ? parseLooseDate(dateMatch[1]) : '2026-12-17',
+  };
+}
+
 export function parseKindleClippings(
   text: string,
   existingChunks: ChunkItem[],
@@ -197,8 +242,19 @@ export function parseKindleClippings(
     .map((b) => b.trim())
     .filter(Boolean);
 
-  const existingKeys = makeExistingKeySet(existingChunks);
-  const out: KindleParsedCandidate[] = [];
+  const existingMap = makeExistingLookup(existingChunks);
+
+  interface RawClip {
+    index: number;
+    bookTitle: string;
+    author?: string;
+    meta: ParsedMetaInfo;
+    content: string;
+    attachedNote?: string;
+  }
+
+  const highlights: RawClip[] = [];
+  const notes: RawClip[] = [];
 
   blocks.forEach((block, index) => {
     const lines = block
@@ -217,16 +273,49 @@ export function parseKindleClippings(
     const authorMatch = headerLine.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
     const bookTitle = (authorMatch ? authorMatch[1] : headerLine).trim() || 'Kindle Clippings';
     const author = authorMatch ? authorMatch[2].trim() : undefined;
+    const meta = parseClipMeta(metaLine);
 
-    const dateMatch = metaLine.match(/Added on\s+(.+)$/i);
-    const dateKey = dateMatch ? parseLooseDate(dateMatch[1]) : '2026-12-17';
+    const clip: RawClip = { index, bookTitle, author, meta, content };
+    if (meta.isNote) {
+      notes.push(clip);
+    } else {
+      highlights.push(clip);
+    }
+  });
 
+  // Pair Kindle Notes with matching Highlights (same book + same page or nearby location)
+  const unmatchedNotes: RawClip[] = [];
+  for (const note of notes) {
+    const match = highlights.find((h) => {
+      if (h.bookTitle.toLowerCase() !== note.bookTitle.toLowerCase()) return false;
+      if (note.meta.locStart !== undefined && h.meta.locStart !== undefined) {
+        const end = h.meta.locEnd ?? h.meta.locStart;
+        return note.meta.locStart >= h.meta.locStart - 15 && note.meta.locStart <= end + 15;
+      }
+      if (note.meta.page && h.meta.page) {
+        return note.meta.page === h.meta.page;
+      }
+      return false;
+    });
+    if (match) {
+      match.attachedNote = match.attachedNote
+        ? `${match.attachedNote} · ${note.content}`
+        : note.content;
+    } else {
+      unmatchedNotes.push(note);
+    }
+  }
+
+  const allClips = [...highlights, ...unmatchedNotes].sort((a, b) => a.index - b.index);
+  const out: KindleParsedCandidate[] = [];
+
+  allClips.forEach((clip) => {
+    const { content, bookTitle, author, meta, attachedNote, index } = clip;
     const words = content.split(/\s+/).filter(Boolean);
-    // If highlight is concise (<= 5 words), keep full highlight as chunk; otherwise keep first 4 words as chunk anchor and flag long passage/grammar for Notion
     const isShortChunk = words.length <= 5;
     const chunkAnchor = isShortChunk
-      ? content.replace(/[.,!?;:"'()]+$/g, '')
-      : words.slice(0, 4).join(' ').replace(/[.,!?;:"'()]+$/g, '');
+      ? content.replace(/[.,!?;:"'()”]+$/g, '').replace(/^[“"]+/, '')
+      : words.slice(0, 4).join(' ').replace(/[.,!?;:"'()”]+$/g, '').replace(/^[“"]+/, '');
 
     const { contextBefore, contextAfter } = splitChunkInContext(chunkAnchor, content);
     const autoCheck = classifyForNotion(content, content, language);
@@ -239,7 +328,13 @@ export function parseKindleClippings(
           : 'Long highlight / grammar sentence from Kindle'
         : undefined);
 
-    const isDuplicate = existingKeys.has(chunkAnchor.toLowerCase());
+    const existing = existingMap.get(chunkAnchor.toLowerCase());
+    const hasNewInfo = Boolean(
+      existing &&
+        ((isBareWordSentence(existing) && content.length > chunkAnchor.length + 8) ||
+          (attachedNote && !existing.usageNote.includes(attachedNote)))
+    );
+    const isDuplicate = Boolean(existing && !hasNewInfo);
 
     out.push({
       id: `kclip-${Date.now()}-${index}`,
@@ -247,16 +342,20 @@ export function parseKindleClippings(
       contextBefore,
       contextAfter,
       fullUsage: content,
-      meaning: needsNotion
-        ? language === 'vi'
-          ? 'Highlight câu dài / ngữ pháp (Notion)'
-          : 'Long highlight / structure (Notion)'
-        : language === 'vi'
-        ? 'Highlight cụm từ Kindle'
-        : 'Kindle phrase highlight',
+      meaning: attachedNote
+        ? attachedNote
+        : needsNotion
+          ? language === 'vi'
+            ? 'Highlight câu dài / ngữ pháp (Notion)'
+            : 'Long highlight / structure (Notion)'
+          : language === 'vi'
+            ? 'Highlight cụm từ Kindle'
+            : 'Kindle phrase highlight',
       bookTitle,
       author,
-      dateKey,
+      pageOrLoc: meta.pageOrLoc || undefined,
+      userNote: attachedNote || (meta.isNote ? content : undefined),
+      dateKey: meta.dateKey,
       pass: needsNotion ? 'pass2' : 'pass1',
       needsNotion,
       notionReason,
@@ -279,7 +378,7 @@ export function parseKindleCsvOrLines(
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  const existingKeys = makeExistingKeySet(existingChunks);
+  const existingMap = makeExistingLookup(existingChunks);
   const out: KindleParsedCandidate[] = [];
 
   lines.forEach((line, idx) => {
@@ -297,7 +396,9 @@ export function parseKindleCsvOrLines(
 
     const { contextBefore, contextAfter } = splitChunkInContext(chunk, usage);
     const { needsNotion, notionReason } = classifyForNotion(chunk, usage, language);
-    const isDuplicate = existingKeys.has(chunk.toLowerCase());
+    const existing = existingMap.get(chunk.toLowerCase());
+    const hasBetterSentence = Boolean(existing && isBareWordSentence(existing) && usage.length > chunk.length + 8);
+    const isDuplicate = Boolean(existing && !hasBetterSentence);
 
     out.push({
       id: `ktxt-${Date.now()}-${idx}`,
