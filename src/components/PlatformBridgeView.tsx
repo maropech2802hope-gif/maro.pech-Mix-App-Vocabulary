@@ -40,21 +40,71 @@ interface PlatformBridgeViewProps {
   onMarkAllSyncedSheet: () => void;
   onMarkAllExportedAnki: () => void;
   onMarkFlaggedExportedNotion: () => void;
-  onImportFromSheet: (rows: ChunkItem[]) => void;
+  onImportFromSheet: (rows: Array<ChunkItem & { folderTag?: string }>) => void;
   onImportKindleBatch: (items: KindleParsedCandidate[]) => void;
 }
 
-const APPS_SCRIPT_SNIPPET = `function doPost(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  var items = JSON.parse(e.postData.contents);
-  items.forEach(function(it) {
-    sheet.appendRow([it.dateKey, it.chunk, it.sentence, it.meaning, it.usage, it.topic, it.pass, it.practicedCount || 0, it.lastRating || ""]);
-  });
-  return ContentService.createTextOutput("OK");
+const APPS_SCRIPT_SNIPPET = `var HEADERS = [
+  "ID", "Date", "Chunk", "Context Sentence", "Meaning",
+  "Usage & Notes", "Folder", "Folder Tag", "Stage",
+  "Practiced", "Last Rating", "Notion Flag", "Source"
+];
+
+function ensureHeaders(sheet) {
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(HEADERS);
+    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight("bold");
+    sheet.setFrozenRows(1);
+  }
 }
+
+function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  ensureHeaders(sheet);
+  var items = JSON.parse(e.postData.contents || "[]");
+  var values = sheet.getDataRange().getValues();
+  var indexByKey = {};
+  for (var r = 1; r < values.length; r++) {
+    var rowId = String(values[r][0] || "").trim();
+    var rowChunk = String(values[r][2] || "").trim().toLowerCase();
+    var rowFolder = String(values[r][6] || "").trim().toLowerCase();
+    if (rowId) indexByKey["id:" + rowId] = r + 1;
+    if (rowChunk) indexByKey["cf:" + rowChunk + "::" + rowFolder] = r + 1;
+  }
+  items.forEach(function(it) {
+    var row = [
+      it.id || "",
+      it.dateKey || "",
+      it.chunk || "",
+      it.sentence || "",
+      it.meaning || "",
+      it.usage || "",
+      it.topic || "General",
+      it.folderTag || "General",
+      it.pass || "pass1",
+      Number(it.practicedCount || 0),
+      it.lastRating || "",
+      it.notionStatus || "",
+      it.sourceLabel || ""
+    ];
+    var matchRow = indexByKey["id:" + (it.id || "")] ||
+      indexByKey["cf:" + String(it.chunk || "").trim().toLowerCase() + "::" + String(it.topic || "").trim().toLowerCase()];
+    if (matchRow) {
+      sheet.getRange(matchRow, 1, 1, HEADERS.length).setValues([row]);
+    } else {
+      sheet.appendRow(row);
+    }
+  });
+  return ContentService.createTextOutput(JSON.stringify({ status: "ok", count: items.length }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 function doGet() {
-  var rows = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet().getDataRange().getValues();
-  return ContentService.createTextOutput(JSON.stringify(rows.slice(1))).setMimeType(ContentService.MimeType.JSON);
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  ensureHeaders(sheet);
+  var rows = sheet.getDataRange().getValues();
+  return ContentService.createTextOutput(JSON.stringify(rows.slice(1)))
+    .setMimeType(ContentService.MimeType.JSON);
 }`;
 
 const VALID_RATINGS: SrsRating[] = ['again', 'hard', 'good', 'easy'];
@@ -150,29 +200,38 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
 
   const buildSheetTsv = () => {
     const header = [
+      'ID',
       'Date',
       'Chunk',
       'Context Sentence',
       'Meaning',
-      'Usage',
-      'Topic',
+      'Usage & Notes',
+      'Folder',
+      'Folder Tag',
       'Stage',
       'Practiced',
       'Last Rating',
+      'Notion Flag',
+      'Source',
     ].join('\t');
+    const folderTagMap = new Map(folders.map((f) => [f.id, f.tag]));
     const rows = chunks.map((c) =>
       [
+        c.id,
         c.dateKey,
         c.chunk,
         `${c.contextBefore}${c.chunk}${c.contextAfter}`,
         c.meaning,
         c.usageNote,
         c.topic,
+        folderTagMap.get(c.folderId) ?? 'General',
         c.pass,
         String(c.practicedCount),
         c.lastRating ?? '',
+        c.exportedToNotion ? 'DONE' : c.needsNotion ? 'YES' : '',
+        c.sourceLabel,
       ]
-        .map((s) => s.replace(/\t|\n/g, ' '))
+        .map((s) => String(s).replace(/\t|\n/g, ' '))
         .join('\t')
     );
     return [header, ...rows].join('\n');
@@ -283,19 +342,25 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
     return `anki://x-callback-url/addnote?${params.toString()}`;
   };
 
-  const handlePushToGoogleSheet = async () => {
+  const handlePushToGoogleSheet = async (pushAll = false) => {
     if (!config.sheetWebhookUrl.trim()) return;
     setSheetStatus(language === 'vi' ? 'Đang gửi lên Google Sheet...' : 'Sending to Google Sheet...');
-    const payload = (pendingSheet.length > 0 ? pendingSheet : chunks).map((c) => ({
+    const folderTagMap = new Map(folders.map((f) => [f.id, f.tag]));
+    const targetList = pushAll ? chunks : pendingSheet.length > 0 ? pendingSheet : chunks;
+    const payload = targetList.map((c) => ({
+      id: c.id,
       dateKey: c.dateKey,
       chunk: c.chunk,
       sentence: `${c.contextBefore}${c.chunk}${c.contextAfter}`,
       meaning: c.meaning,
       usage: c.usageNote,
       topic: c.topic,
+      folderTag: folderTagMap.get(c.folderId) ?? 'General',
       pass: c.pass,
       practicedCount: c.practicedCount,
       lastRating: c.lastRating ?? '',
+      notionStatus: c.exportedToNotion ? 'DONE' : c.needsNotion ? 'YES' : '',
+      sourceLabel: c.sourceLabel,
     }));
     try {
       await fetch(config.sheetWebhookUrl.trim(), {
@@ -307,10 +372,10 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
       onMarkAllSyncedSheet();
       setSheetStatus(
         language === 'vi'
-          ? `Đã đẩy ${payload.length} dòng lên Sheet!`
-          : `Pushed ${payload.length} rows to Sheet!`
+          ? `Đã đồng bộ ${payload.length} dòng chuẩn lên Sheet!`
+          : `Synced ${payload.length} rows to Sheet!`
       );
-      setTimeout(() => setSheetStatus(null), 3000);
+      setTimeout(() => setSheetStatus(null), 3500);
     } catch {
       setSheetStatus(language === 'vi' ? 'Lỗi kết nối Apps Script.' : 'Apps Script request failed.');
     }
@@ -323,31 +388,49 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
       const res = await fetch(config.sheetWebhookUrl.trim());
       if (!res.ok) throw new Error('Fetch failed');
       const rows = (await res.json()) as string[][];
-      const imported: ChunkItem[] = rows
-        .filter((r) => r && r[1])
+      const imported: Array<ChunkItem & { folderTag?: string }> = rows
+        .filter((r) => r && (r.length >= 10 ? r[2] : r[1]))
         .map((r, i) => {
-          const chunk = String(r[1]).trim();
-          const sentence = String(r[2] || chunk);
-          const idx = sentence.toLowerCase().indexOf(chunk.toLowerCase());
-          const rawRating = String(r[8] || '').toLowerCase() as SrsRating;
+          const isV2 = r.length >= 10;
+          const rowId = isV2 ? String(r[0] || '').trim() : '';
+          const rawDate = isV2 ? String(r[1] || '') : String(r[0] || '');
+          const chunk = String(isV2 ? r[2] : r[1]).trim();
+          const sentence = String((isV2 ? r[3] : r[2]) || chunk);
+          const meaning = String((isV2 ? r[4] : r[3]) || 'From Google Sheet');
+          const usageNote = String((isV2 ? r[5] : r[4]) || 'Synced from Google Sheet');
+          const topic = String((isV2 ? r[6] : r[5]) || 'General');
+          const folderTag = isV2 ? String(r[7] || 'General').trim() : 'General';
+          const passVal = (isV2 ? r[8] : r[6]) === 'pass2' ? 'pass2' : 'pass1';
+          const practiced = Number(isV2 ? r[9] : r[7]) || 0;
+          const rawRating = String((isV2 ? r[10] : r[8]) || '').toLowerCase() as SrsRating;
           const validRating = VALID_RATINGS.includes(rawRating) ? rawRating : undefined;
-          const practiced = Number(r[7]) || 0;
+          const notionRaw = isV2 ? String(r[11] || '').trim().toUpperCase() : '';
+          const sourceLabel = isV2 && r[12] ? String(r[12]).trim() : 'Google Sheet';
+
+          const idx = sentence.toLowerCase().indexOf(chunk.toLowerCase());
+          const cleanDate = /^\d{4}-\d{2}-\d{2}/.test(rawDate)
+            ? rawDate.slice(0, 10)
+            : '2026-12-17';
+
           return {
-            id: `sheet-pull-${Date.now()}-${i}`,
-            folderId: 'folder-gig',
-            dateKey: String(r[0] || '2026-12-17').slice(0, 10),
+            id: rowId || `sheet-pull-${Date.now()}-${i}`,
+            folderId: '',
+            folderTag,
+            dateKey: cleanDate,
             chunk,
             contextBefore: idx >= 0 ? sentence.slice(0, idx) : `${sentence} (`,
             contextAfter: idx >= 0 ? sentence.slice(idx + chunk.length) : ')',
-            meaning: String(r[3] || 'From Google Sheet'),
-            usageNote: String(r[4] || 'Synced from Google Sheet'),
-            topic: String(r[5] || 'Gig Economy'),
-            sourceLabel: 'Google Sheet',
-            pass: r[6] === 'pass2' ? 'pass2' : 'pass1',
+            meaning,
+            usageNote,
+            topic,
+            sourceLabel,
+            pass: passVal,
             distractors: ['routine task', 'standard shift', 'general notice'],
             colorHex: palette.accent,
             syncedToSheet: true,
             exportedToAnki: false,
+            needsNotion: notionRaw === 'YES' || notionRaw === 'DONE',
+            exportedToNotion: notionRaw === 'DONE',
             practicedCount: practiced,
             lastRating: validRating,
             ratingHistory: {
@@ -362,8 +445,8 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
         onImportFromSheet(imported);
         setSheetStatus(
           language === 'vi'
-            ? `Đã nạp ${imported.length} cụm từ Sheet!`
-            : `Loaded ${imported.length} chunks from Sheet!`
+            ? `Đã nạp & ghép thư mục ${imported.length} cụm từ Sheet!`
+            : `Loaded ${imported.length} chunks & folders from Sheet!`
         );
       } else {
         setSheetStatus(language === 'vi' ? 'Sheet chưa có dữ liệu.' : 'No rows found in Sheet.');
@@ -704,10 +787,18 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
               {showAppsScript ? t.bridge.hideScript : t.bridge.showScript}
             </button>
             {showAppsScript && (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
+                <ol
+                  style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkMuted }}
+                  className="rounded-xl border p-3 text-[11px] space-y-1 leading-relaxed"
+                >
+                  {t.bridge.sheetSetupSteps.map((st, idx) => (
+                    <li key={idx}>{st}</li>
+                  ))}
+                </ol>
                 <pre
                   style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
-                  className="overflow-x-auto rounded-xl border p-2.5 text-[10px]"
+                  className="max-h-44 overflow-auto rounded-xl border p-2.5 text-[10px]"
                 >
                   {APPS_SCRIPT_SNIPPET}
                 </pre>
@@ -728,7 +819,7 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
               <button
                 type="button"
                 disabled={!config.sheetWebhookUrl.trim()}
-                onClick={handlePushToGoogleSheet}
+                onClick={() => handlePushToGoogleSheet(false)}
                 style={{ backgroundColor: palette.accent, color: palette.accentText }}
                 className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-medium disabled:opacity-40 cursor-pointer"
               >
@@ -748,9 +839,19 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
             </div>
             <button
               type="button"
+              disabled={!config.sheetWebhookUrl.trim()}
+              onClick={() => handlePushToGoogleSheet(true)}
+              style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {t.bridge.pushAllSheet} ({chunks.length})
+            </button>
+            <button
+              type="button"
               onClick={() => copyText('tsv', buildSheetTsv())}
               style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkMuted }}
-              className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium cursor-pointer"
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium cursor-pointer"
             >
               {copiedKey === 'tsv' ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedKey === 'tsv' ? t.bridge.copied : t.bridge.copyTsv}

@@ -157,8 +157,10 @@ export const TRANSLATIONS: Record<
       copyScript: string;
       copied: string;
       pushSheet: string;
+      pushAllSheet: string;
       pullSheet: string;
       copyTsv: string;
+      sheetSetupSteps: [string, string, string, string];
       ankiTitle: string;
       ankiRole: string;
       unexported: string;
@@ -419,8 +421,15 @@ export const TRANSLATIONS: Record<
       copyScript: 'Copy mã Apps Script',
       copied: 'Đã copy!',
       pushSheet: 'Đẩy Sheet',
-      pullSheet: 'Kéo về Test',
-      copyTsv: 'Copy TSV dán thủ công',
+      pushAllSheet: 'Đồng bộ toàn bộ lên Sheet',
+      pullSheet: 'Kéo về máy',
+      copyTsv: 'Copy TSV dán thủ công (13 cột)',
+      sheetSetupSteps: [
+        '1. Tạo Google Sheet mới → chọn Tiện ích mở rộng → Apps Script.',
+        '2. Xóa code mẫu mặc định, dán toàn bộ code bên trên vào và bấm Lưu.',
+        '3. Bấm Triển khai (Deploy) → Tùy chọn triển khai mới → chọn Loại: Ứng dụng web (Web app) → Quyền truy cập: Bất kỳ ai (Anyone).',
+        '4. Copy đường link /exec dán vào ô trên rồi bấm Đẩy Sheet — cột tiêu đề chuẩn sẽ tự tạo và không bị trùng dòng.',
+      ],
       ankiTitle: 'AnkiMobile (iPad)',
       ankiRole: '02 · Ôn ngắt quãng',
       unexported: 'chưa xuất',
@@ -689,8 +698,15 @@ export const TRANSLATIONS: Record<
       copyScript: 'Copy Apps Script',
       copied: 'Copied!',
       pushSheet: 'Push Sheet',
-      pullSheet: 'Pull to Test',
-      copyTsv: 'Copy TSV manually',
+      pushAllSheet: 'Sync all rows to Sheet',
+      pullSheet: 'Pull from Sheet',
+      copyTsv: 'Copy TSV manually (13 cols)',
+      sheetSetupSteps: [
+        '1. Open a new Google Sheet → Extensions → Apps Script.',
+        '2. Replace default code with the snippet above and Save.',
+        '3. Click Deploy → New deployment → Type: Web app → Who has access: Anyone.',
+        '4. Paste the /exec URL above and click Push Sheet — headers auto-build with zero duplicates.',
+      ],
       ankiTitle: 'AnkiMobile (iPad)',
       ankiRole: '02 · Spaced Repetition',
       unexported: 'unexported',

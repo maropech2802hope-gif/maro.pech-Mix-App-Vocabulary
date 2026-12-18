@@ -297,6 +297,7 @@ export default function App() {
           ...c,
           practicedCount: c.practicedCount + 1,
           lastRating: rating,
+          syncedToSheet: false,
           ratingHistory: {
             ...prevHist,
             [rating]: (prevHist[rating] ?? 0) + 1,
@@ -316,7 +317,9 @@ export default function App() {
 
   const handleMarkFlaggedExportedNotion = () => {
     setChunks((prev) =>
-      prev.map((c) => (c.needsNotion ? { ...c, exportedToNotion: true } : c))
+      prev.map((c) =>
+        c.needsNotion ? { ...c, exportedToNotion: true, syncedToSheet: false } : c
+      )
     );
   };
 
@@ -326,11 +329,68 @@ export default function App() {
     );
   };
 
-  const handleImportFromSheet = (rows: ChunkItem[]) => {
+  const handleImportFromSheet = (rows: Array<ChunkItem & { folderTag?: string }>) => {
+    const nextFolders = [...folders];
+    const folderLookup = new Map<string, string>();
+    for (const f of nextFolders) {
+      folderLookup.set(f.name.trim().toLowerCase(), f.id);
+    }
+
+    const mappedRows: ChunkItem[] = rows.map((row, idx) => {
+      const folderName = (row.topic || 'General').trim();
+      const folderKey = folderName.toLowerCase();
+      let folderId = folderLookup.get(folderKey);
+      if (!folderId) {
+        folderId = `folder-sheet-${Date.now()}-${idx}`;
+        nextFolders.push({
+          id: folderId,
+          name: folderName,
+          tag: row.folderTag?.trim() || 'General',
+          description: `${folderName} · Google Sheet`,
+          accentHex: palette.spineColors[nextFolders.length % palette.spineColors.length],
+          pattern: 'stripes',
+        });
+        folderLookup.set(folderKey, folderId);
+      }
+      const { folderTag: _ignoreTag, ...cleanChunk } = row;
+      return {
+        ...cleanChunk,
+        folderId,
+        syncedToSheet: true,
+      };
+    });
+
+    setFolders(nextFolders);
     setChunks((prev) => {
-      const existingKeys = new Set(prev.map((p) => p.chunk.toLowerCase()));
-      const fresh = rows.filter((r) => !existingKeys.has(r.chunk.toLowerCase()));
-      return [...fresh, ...prev];
+      const byId = new Map(prev.map((p) => [p.id, p]));
+      const byChunkTopic = new Map(
+        prev.map((p) => [`${p.chunk.trim().toLowerCase()}::${p.topic.trim().toLowerCase()}`, p])
+      );
+      const fresh: ChunkItem[] = [];
+      const updated = new Map<string, ChunkItem>();
+
+      for (const item of mappedRows) {
+        const key = `${item.chunk.trim().toLowerCase()}::${item.topic.trim().toLowerCase()}`;
+        const existing = byId.get(item.id) ?? byChunkTopic.get(key);
+        if (existing) {
+          updated.set(existing.id, {
+            ...existing,
+            folderId: item.folderId,
+            meaning: item.meaning || existing.meaning,
+            usageNote: item.usageNote || existing.usageNote,
+            practicedCount: Math.max(existing.practicedCount, item.practicedCount),
+            lastRating: item.lastRating ?? existing.lastRating,
+            needsNotion: item.needsNotion ?? existing.needsNotion,
+            exportedToNotion: item.exportedToNotion ?? existing.exportedToNotion,
+            syncedToSheet: true,
+          });
+        } else {
+          fresh.push(item);
+        }
+      }
+
+      const mergedExisting = prev.map((p) => updated.get(p.id) ?? p);
+      return [...fresh, ...mergedExisting];
     });
   };
 
