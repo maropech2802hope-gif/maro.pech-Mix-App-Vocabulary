@@ -1,11 +1,13 @@
 export type StudyPass = 'pass1' | 'pass2';
-export type PracticeMode = 'typing' | 'mcq';
+export type PracticeMode = 'typing' | 'mcq' | 'dictation' | 'en_mcq' | 'vi_typing';
 export type AppTab = 'shelf' | 'folders' | 'practice' | 'progress' | 'bridge';
 export type AppLanguage = 'vi' | 'en';
 export type ThemePresetId = 'sage' | 'espresso' | 'plum' | 'slate';
 export type ColorMode = 'light' | 'dark';
 export type BgOverlayMode = 'original' | 'frosted';
 export type BgTextTone = 'auto' | 'white' | 'dark';
+export type SpeechAccent = 'auto' | 'en-US' | 'en-GB' | 'en-AU';
+export type VoiceGender = 'auto' | 'female' | 'male';
 export type ShelfDisplayMode = 'spines' | 'grid' | 'bricks' | 'fan';
 export type ChunkSortBy = 'newest' | 'az' | 'needsReview' | 'practiced';
 export type ProgressPeriod = 'week' | 'month' | 'quarter' | 'year';
@@ -90,4 +92,8 @@ export interface AppSettings {
   customBgMode: BgOverlayMode;
   customBgTextTone?: BgTextTone;
   customBrandIcon?: string;
+  speechAccent?: SpeechAccent;
+  speechGender?: VoiceGender;
+  speechVoiceUri?: string;
+  speechRate?: number;
 }

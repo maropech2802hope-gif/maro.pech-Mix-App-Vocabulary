@@ -38,6 +38,9 @@ export const TRANSLATIONS: Record<
     widget: {
       dailyFocusLabel: string;
       listen: string;
+      listenWord: string;
+      listenSentence: string;
+      listenSlow: string;
       practiceNow: string;
       nextWord: string;
     };
@@ -89,15 +92,26 @@ export const TRANSLATIONS: Record<
       statusNeedsNotion: string;
       notionFlagLabel: string;
       notionDoneLabel: string;
+      shortMeaningEnLabel: string;
+      fullDefEnLabel: string;
     };
     practice: {
       typingMode: string;
+      dictationMode: string;
       mcqMode: string;
+      enMcqMode: string;
+      viTypingMode: string;
       allStages: string;
       stage1: string;
       stage2: string;
       meaningCue: string;
+      enMeaningCue: string;
+      dictationCue: string;
+      showHint: string;
+      hideHint: string;
       typePlaceholder: string;
+      dictationPlaceholder: string;
+      viTypePlaceholder: string;
       check: string;
       showAnswer: string;
       skip: string;
@@ -265,6 +279,18 @@ export const TRANSLATIONS: Record<
       allItems: string;
       dailyGoalLabel: string;
       chunksPerDay: string;
+      voiceSectionLabel: string;
+      voiceAccentLabel: string;
+      voiceAccentAuto: string;
+      voiceGenderLabel: string;
+      voiceGenderAuto: string;
+      voiceGenderFemale: string;
+      voiceGenderMale: string;
+      voiceSystemLabel: string;
+      voiceSystemAuto: string;
+      voiceSpeedLabel: string;
+      voiceTestBtn: string;
+      voiceTestPhrase: string;
       pwaLabel: string;
       close: string;
     };
@@ -311,6 +337,9 @@ export const TRANSLATIONS: Record<
     widget: {
       dailyFocusLabel: 'Daily Chunk',
       listen: 'Phát âm',
+      listenWord: 'Nghe từ',
+      listenSentence: 'Nghe câu',
+      listenSlow: 'Chậm 0.75x',
       practiceNow: 'Luyện ngay',
       nextWord: 'Cụm khác',
     },
@@ -362,15 +391,26 @@ export const TRANSLATIONS: Record<
       statusNeedsNotion: 'Cần chuyển Notion',
       notionFlagLabel: 'Cần chuyển Notion',
       notionDoneLabel: 'Đã chuyển Notion',
+      shortMeaningEnLabel: 'Short EN:',
+      fullDefEnLabel: 'Def EN:',
     },
     practice: {
-      typingMode: 'Gõ cụm từ (Typing)',
-      mcqMode: 'Trắc nghiệm ngữ cảnh',
+      typingMode: 'Gõ từ (Việt → Anh)',
+      dictationMode: 'Nghe chép chính tả',
+      mcqMode: 'Trắc nghiệm câu',
+      enMcqMode: 'Nghĩa EN → Chọn từ',
+      viTypingMode: 'Từ vựng → Gõ Việt',
       allStages: 'Tất cả',
       stage1: 'Stage 1',
       stage2: 'Stage 2',
-      meaningCue: 'Nghĩa:',
-      typePlaceholder: 'gõ cụm từ...',
+      meaningCue: 'Nghĩa Việt:',
+      enMeaningCue: 'Short Meaning (EN):',
+      dictationCue: 'Nghe âm thanh và chép lại đúng từ / cụm từ:',
+      showHint: 'Hiện gợi ý nghĩa',
+      hideHint: 'Ẩn gợi ý',
+      typePlaceholder: 'gõ cụm từ tiếng Anh...',
+      dictationPlaceholder: 'nghe và gõ từ / cụm từ...',
+      viTypePlaceholder: 'gõ nghĩa tiếng Việt...',
       check: 'Kiểm tra',
       showAnswer: 'Xem đáp án',
       skip: 'Bỏ qua',
@@ -392,7 +432,7 @@ export const TRANSLATIONS: Record<
         good: 'Nhớ (3 ngày)',
         easy: 'Dễ (6 ngày)',
       },
-      retry: 'Thử gõ lại',
+      retry: 'Thử lại',
       empty: 'Chưa có cụm từ nào trong bộ lọc này.',
     },
     progress: {
@@ -557,6 +597,18 @@ export const TRANSLATIONS: Record<
       allItems: 'Tất cả',
       dailyGoalLabel: 'Mục tiêu / ngày',
       chunksPerDay: 'cụm / ngày',
+      voiceSectionLabel: 'Giọng đọc tiếng Anh (Toàn app)',
+      voiceAccentLabel: 'Giọng vùng',
+      voiceAccentAuto: 'Tự động',
+      voiceGenderLabel: 'Giới tính',
+      voiceGenderAuto: 'Tự động',
+      voiceGenderFemale: 'Nữ',
+      voiceGenderMale: 'Nam',
+      voiceSystemLabel: 'Giọng trên thiết bị',
+      voiceSystemAuto: 'Tự chọn theo vùng & giới tính',
+      voiceSpeedLabel: 'Tốc độ',
+      voiceTestBtn: 'Nghe thử',
+      voiceTestPhrase: 'Learn right, learn enough, and use English naturally.',
       pwaLabel: 'App đa thiết bị',
       close: 'Xong',
     },
@@ -602,6 +654,9 @@ export const TRANSLATIONS: Record<
     widget: {
       dailyFocusLabel: 'Daily Chunk',
       listen: 'Pronounce',
+      listenWord: 'Word',
+      listenSentence: 'Sentence',
+      listenSlow: 'Slow 0.75x',
       practiceNow: 'Practice',
       nextWord: 'Next',
     },
@@ -653,15 +708,26 @@ export const TRANSLATIONS: Record<
       statusNeedsNotion: 'Needs Notion',
       notionFlagLabel: 'Send to Notion',
       notionDoneLabel: 'Sent to Notion',
+      shortMeaningEnLabel: 'Short EN:',
+      fullDefEnLabel: 'Def EN:',
     },
     practice: {
       typingMode: 'Type Chunk',
-      mcqMode: 'Context Multiple Choice',
+      dictationMode: 'Dictation',
+      mcqMode: 'Context MCQ',
+      enMcqMode: 'EN Cue → Pick Word',
+      viTypingMode: 'Word → Type VI',
       allStages: 'All',
       stage1: 'Stage 1',
       stage2: 'Stage 2',
       meaningCue: 'Meaning:',
-      typePlaceholder: 'type the chunk...',
+      enMeaningCue: 'Short Meaning (EN):',
+      dictationCue: 'Listen carefully and type the exact word or phrase:',
+      showHint: 'Show meaning hint',
+      hideHint: 'Hide hint',
+      typePlaceholder: 'type the English chunk...',
+      dictationPlaceholder: 'type what you hear...',
+      viTypePlaceholder: 'type Vietnamese meaning...',
       check: 'Check',
       showAnswer: 'Show Answer',
       skip: 'Skip',
@@ -683,7 +749,7 @@ export const TRANSLATIONS: Record<
         good: '3 days',
         easy: '6 days',
       },
-      retry: 'Try typing again',
+      retry: 'Try again',
       empty: 'No chunks match this filter.',
     },
     progress: {
@@ -848,6 +914,18 @@ export const TRANSLATIONS: Record<
       allItems: 'All',
       dailyGoalLabel: 'Daily target',
       chunksPerDay: 'chunks / day',
+      voiceSectionLabel: 'English Voice (App-wide)',
+      voiceAccentLabel: 'Accent',
+      voiceAccentAuto: 'Auto',
+      voiceGenderLabel: 'Gender',
+      voiceGenderAuto: 'Auto',
+      voiceGenderFemale: 'Female',
+      voiceGenderMale: 'Male',
+      voiceSystemLabel: 'Device Voice',
+      voiceSystemAuto: 'Auto match accent & gender',
+      voiceSpeedLabel: 'Speed',
+      voiceTestBtn: 'Test',
+      voiceTestPhrase: 'Learn right, learn enough, and use English naturally.',
       pwaLabel: 'Multi-Device App',
       close: 'Done',
     },

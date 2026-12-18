@@ -4,6 +4,7 @@ import { ThemePalette } from '../data/themes';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
   AppLanguage,
+  AppSettings,
   BridgeConfig,
   ChunkItem,
   ChunkSortBy,
@@ -11,6 +12,7 @@ import {
   StudyPass,
   VocabFolder,
 } from '../types/vocab';
+import { getFullSentence, hasDistinctSentence, speakText } from '../utils/speech';
 
 interface WordShelfViewProps {
   chunks: ChunkItem[];
@@ -21,6 +23,7 @@ interface WordShelfViewProps {
   dailyGoal: number;
   displayMode: ShelfDisplayMode;
   maxItems: number;
+  speechSettings: AppSettings;
   onAddChunk: (
     item: Omit<ChunkItem, 'id' | 'dateKey' | 'syncedToSheet' | 'exportedToAnki' | 'practicedCount'>,
     newFolderName?: string
@@ -42,6 +45,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
   dailyGoal,
   displayMode,
   maxItems,
+  speechSettings,
   onAddChunk,
   onDeleteChunk,
   onPracticeChunk,
@@ -109,12 +113,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
   );
 
   const speakPhrase = (text: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    utterance.rate = 0.95;
-    window.speechSynthesis.speak(utterance);
+    speakText(text, speechSettings);
   };
 
   const buildAnkiMobileUrl = (item: ChunkItem) => {
@@ -685,15 +684,45 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                         </div>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteChunk(activeChunk.id)}
-                      aria-label={activeChunk.chunk}
-                      style={{ color: palette.inkMuted }}
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl hover:opacity-80 cursor-pointer"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => speakPhrase(activeChunk.chunk)}
+                        style={{
+                          backgroundColor: palette.bgInput,
+                          borderColor: palette.borderInput,
+                          color: palette.inkPrimary,
+                        }}
+                        className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                        <span>{t.widget.listenWord}</span>
+                      </button>
+                      {hasDistinctSentence(activeChunk) && (
+                        <button
+                          type="button"
+                          onClick={() => speakPhrase(getFullSentence(activeChunk))}
+                          style={{
+                            backgroundColor: palette.bgInput,
+                            borderColor: palette.borderInput,
+                            color: palette.inkPrimary,
+                          }}
+                          className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                          <span>{t.widget.listenSentence}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDeleteChunk(activeChunk.id)}
+                        aria-label={activeChunk.chunk}
+                        style={{ color: palette.inkMuted }}
+                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl hover:opacity-80 cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
 
                   <div
@@ -789,24 +818,37 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() =>
-                    speakPhrase(
-                      `${dailyFocusChunk.contextBefore}${dailyFocusChunk.chunk}${dailyFocusChunk.contextAfter}`
-                    )
-                  }
-                  aria-label={t.widget.listen}
+                  onClick={() => speakPhrase(dailyFocusChunk.chunk)}
+                  aria-label={t.widget.listenWord}
                   style={{
                     backgroundColor: palette.bgSurface,
                     borderColor: palette.border,
                     color: palette.inkPrimary,
                   }}
-                  className="h-10 w-10 flex items-center justify-center rounded-xl border hover:opacity-80 cursor-pointer"
+                  className="h-9 inline-flex items-center gap-1 px-2.5 rounded-xl border text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                 >
-                  <Volume2 className="h-4 w-4" />
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>{t.widget.listenWord}</span>
                 </button>
+                {hasDistinctSentence(dailyFocusChunk) && (
+                  <button
+                    type="button"
+                    onClick={() => speakPhrase(getFullSentence(dailyFocusChunk))}
+                    aria-label={t.widget.listenSentence}
+                    style={{
+                      backgroundColor: palette.bgSurface,
+                      borderColor: palette.border,
+                      color: palette.inkPrimary,
+                    }}
+                    className="h-9 inline-flex items-center gap-1 px-2.5 rounded-xl border text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                    <span>{t.widget.listenSentence}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDailyIndex((i) => i + 1)}
@@ -816,9 +858,9 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                     borderColor: palette.border,
                     color: palette.inkPrimary,
                   }}
-                  className="h-10 w-10 flex items-center justify-center rounded-xl border hover:opacity-80 cursor-pointer"
+                  className="h-9 w-9 flex items-center justify-center rounded-xl border hover:opacity-80 cursor-pointer"
                 >
-                  <RefreshCw className="h-4 w-4" />
+                  <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>

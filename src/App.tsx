@@ -726,6 +726,7 @@ export default function App() {
             dailyGoal={settings.dailyGoal}
             displayMode={settings.shelfDisplayMode}
             maxItems={settings.shelfMaxItems}
+            speechSettings={settings}
             onAddChunk={handleAddChunk}
             onDeleteChunk={handleDeleteChunk}
             onPracticeChunk={handlePracticeChunk}
@@ -740,6 +741,7 @@ export default function App() {
             chunks={chunks}
             language={settings.language}
             palette={palette}
+            speechSettings={settings}
             onCreateFolder={handleCreateFolder}
             onUpdateFolder={handleUpdateFolder}
             onReorderFolders={handleReorderFolders}
@@ -754,6 +756,7 @@ export default function App() {
             initialChunkId={practiceFocusId}
             language={settings.language}
             palette={palette}
+            speechSettings={settings}
             onRatePractice={handleRatePractice}
           />
         )}

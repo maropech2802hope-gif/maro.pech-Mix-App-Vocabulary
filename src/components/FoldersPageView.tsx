@@ -16,12 +16,14 @@ import { ThemePalette } from '../data/themes';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
   AppLanguage,
+  AppSettings,
   ChunkItem,
   ChunkSortBy,
   FolderPatternId,
   StudyPass,
   VocabFolder,
 } from '../types/vocab';
+import { getFullSentence, hasDistinctSentence, speakText } from '../utils/speech';
 import { FolderCardButton } from './FolderCardButton';
 
 interface FoldersPageViewProps {
@@ -29,6 +31,7 @@ interface FoldersPageViewProps {
   chunks: ChunkItem[];
   language: AppLanguage;
   palette: ThemePalette;
+  speechSettings: AppSettings;
   onCreateFolder: (folder: Omit<VocabFolder, 'id'>) => void;
   onUpdateFolder: (folder: VocabFolder) => void;
   onReorderFolders: (fromIndex: number, toIndex: number) => void;
@@ -43,6 +46,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
   chunks,
   language,
   palette,
+  speechSettings,
   onCreateFolder,
   onUpdateFolder,
   onReorderFolders,
@@ -98,6 +102,8 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
         q &&
         !c.chunk.toLowerCase().includes(q) &&
         !c.meaning.toLowerCase().includes(q) &&
+        !(c.shortMeaningEn ?? '').toLowerCase().includes(q) &&
+        !(c.ipa ?? '').toLowerCase().includes(q) &&
         !c.contextBefore.toLowerCase().includes(q) &&
         !c.contextAfter.toLowerCase().includes(q)
       ) {
@@ -175,12 +181,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
   };
 
   const speakPhrase = (text: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    utterance.rate = 0.95;
-    window.speechSynthesis.speak(utterance);
+    speakText(text, speechSettings);
   };
 
   const activeFolderIndex = folders.findIndex((f) => f.id === activeFolder?.id);
@@ -488,14 +489,37 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                           </>
                         )}
                       </div>
-                      <div className="font-editorial text-lg font-semibold">{item.chunk}</div>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="font-editorial text-lg font-semibold">{item.chunk}</span>
+                        {(item.ipa || item.posCefr) && (
+                          <span className="text-[11px]" style={{ color: palette.inkMuted }}>
+                            {item.ipa && <span className="font-mono">{item.ipa}</span>}
+                            {item.ipa && item.posCefr && <span className="mx-1.5" aria-hidden="true">·</span>}
+                            {item.posCefr && <span className="font-medium">{item.posCefr}</span>}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs leading-relaxed" style={{ color: palette.inkPrimary }}>
                         {item.contextBefore}
                         <strong className="underline underline-offset-2">{item.chunk}</strong>
                         {item.contextAfter}
                       </div>
-                      <div className="text-xs" style={{ color: palette.inkMuted }}>
-                        {item.meaning}
+                      <div className="space-y-0.5 text-xs">
+                        <div className="font-medium" style={{ color: palette.inkPrimary }}>
+                          {item.meaning}
+                        </div>
+                        {item.shortMeaningEn && (
+                          <div className="text-[11px]" style={{ color: palette.inkMuted }}>
+                            <span className="font-medium">{t.foldersPage.shortMeaningEnLabel}</span>{' '}
+                            {item.shortMeaningEn}
+                          </div>
+                        )}
+                        {item.fullDefEn && item.fullDefEn !== item.shortMeaningEn && (
+                          <div className="text-[11px] opacity-85" style={{ color: palette.inkMuted }}>
+                            <span className="font-medium">{t.foldersPage.fullDefEnLabel}</span>{' '}
+                            {item.fullDefEn}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -509,17 +533,29 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                       >
                         <Play className="h-4 w-4 fill-current" />
                       </button>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() =>
-                            speakPhrase(`${item.contextBefore}${item.chunk}${item.contextAfter}`)
-                          }
-                          aria-label={t.widget.listen}
-                          className="p-1.5 rounded-lg hover:bg-white cursor-pointer"
+                          onClick={() => speakPhrase(item.chunk)}
+                          aria-label={t.widget.listenWord}
+                          style={{ borderColor: palette.border, color: palette.inkPrimary }}
+                          className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border px-2 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                         >
-                          <Volume2 className="h-3.5 w-3.5" />
+                          <Volume2 className="h-3 w-3" />
+                          <span>{t.widget.listenWord}</span>
                         </button>
+                        {hasDistinctSentence(item) && (
+                          <button
+                            type="button"
+                            onClick={() => speakPhrase(getFullSentence(item))}
+                            aria-label={t.widget.listenSentence}
+                            style={{ borderColor: palette.border, color: palette.inkPrimary }}
+                            className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border px-2 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                          >
+                            <Volume2 className="h-3 w-3" />
+                            <span>{t.widget.listenSentence}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onDeleteChunk(item.id)}
@@ -540,11 +576,21 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
               {folderChunks.map((item) => (
                 <div
                   key={item.id}
-                  className="py-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                  className="py-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="space-y-0.5 max-w-2xl">
-                    <div className="flex items-center gap-2">
+                  <div className="space-y-1 max-w-2xl">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span className="font-editorial text-base font-semibold">{item.chunk}</span>
+                      {item.ipa && (
+                        <span className="font-mono text-[11px]" style={{ color: palette.inkMuted }}>
+                          {item.ipa}
+                        </span>
+                      )}
+                      {item.posCefr && (
+                        <span className="text-[11px] font-medium" style={{ color: palette.inkMuted }}>
+                          · {item.posCefr}
+                        </span>
+                      )}
                       <span className="text-xs" style={{ color: palette.inkMuted }}>
                         · {item.pass === 'pass1' ? 'Stage 1' : 'Stage 2'} · {item.meaning}
                         {item.needsNotion && (
@@ -557,6 +603,15 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                         )}
                       </span>
                     </div>
+                    {item.shortMeaningEn && (
+                      <div className="text-[11px]" style={{ color: palette.inkMuted }}>
+                        <span className="font-medium">{t.foldersPage.shortMeaningEnLabel}</span>{' '}
+                        {item.shortMeaningEn}
+                        {item.fullDefEn && item.fullDefEn !== item.shortMeaningEn && (
+                          <span className="opacity-80"> · {item.fullDefEn}</span>
+                        )}
+                      </div>
+                    )}
                     <div className="text-xs" style={{ color: palette.inkMuted }}>
                       {item.contextBefore}
                       <span className="font-medium" style={{ color: palette.inkPrimary }}>
@@ -565,29 +620,39 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                       {item.contextAfter}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        speakPhrase(`${item.contextBefore}${item.chunk}${item.contextAfter}`)
-                      }
-                      className="min-h-[36px] px-2.5 rounded-lg border text-xs cursor-pointer"
+                      onClick={() => speakPhrase(item.chunk)}
+                      className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg border text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                       style={{ borderColor: palette.border }}
                     >
                       <Volume2 className="h-3.5 w-3.5" />
+                      <span>{t.widget.listenWord}</span>
                     </button>
+                    {hasDistinctSentence(item) && (
+                      <button
+                        type="button"
+                        onClick={() => speakPhrase(getFullSentence(item))}
+                        className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg border text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                        style={{ borderColor: palette.border }}
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                        <span>{t.widget.listenSentence}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onPracticeChunk(item.id)}
                       style={{ backgroundColor: palette.accent, color: palette.accentText }}
-                      className="min-h-[36px] rounded-lg px-3 text-xs font-medium cursor-pointer"
+                      className="min-h-[34px] rounded-lg px-3 text-xs font-medium whitespace-nowrap cursor-pointer"
                     >
                       {t.widget.practiceNow}
                     </button>
                     <button
                       type="button"
                       onClick={() => onDeleteChunk(item.id)}
-                      className="min-h-[36px] px-2 text-stone-400 hover:text-rose-700 cursor-pointer"
+                      className="min-h-[34px] px-2 text-stone-400 hover:text-rose-700 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
