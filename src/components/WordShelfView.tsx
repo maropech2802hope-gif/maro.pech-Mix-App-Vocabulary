@@ -658,9 +658,9 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
           >
             {activeChunk && (
               <>
-                <div className="space-y-3.5">
+                <div className="space-y-4">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-xs" style={{ color: palette.inkMuted }}>
                         <span>{activeChunk.topic}</span>
                         <span className="mx-1.5" aria-hidden="true">
@@ -680,11 +680,11 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                           </>
                         )}
                       </div>
-                      <h3 className="mt-1 font-editorial text-2xl font-semibold">
+                      <h3 className="mt-1.5 font-editorial text-3xl sm:text-4xl font-semibold leading-tight break-words">
                         “{activeChunk.chunk}”
                       </h3>
                       {(activeChunk.ipa || activeChunk.posCefr) && (
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" style={{ color: palette.inkMuted }}>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm" style={{ color: palette.inkMuted }}>
                           {activeChunk.ipa && <span className="font-mono">{activeChunk.ipa}</span>}
                           {activeChunk.ipa && activeChunk.posCefr && <span aria-hidden="true">·</span>}
                           {activeChunk.posCefr && <span className="font-medium">{activeChunk.posCefr}</span>}
@@ -734,7 +734,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
 
                   <div
                     style={{ backgroundColor: palette.bgCanvas, borderColor: palette.border }}
-                    className="rounded-xl border p-4 text-sm leading-relaxed"
+                    className="rounded-xl border p-4 sm:p-5 text-sm sm:text-base leading-relaxed"
                   >
                     <span>{activeChunk.contextBefore}</span>
                     <span
@@ -746,29 +746,26 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                     <span>{activeChunk.contextAfter}</span>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
-                    <div style={{ backgroundColor: palette.bgTintA }} className="rounded-xl p-3 space-y-1">
-                      <span style={{ color: palette.inkMuted }} className="block">
-                        {t.shelf.meaningLabel}
+                  <div
+                    style={{ backgroundColor: palette.bgTintA }}
+                    className="rounded-xl p-4 sm:p-5 space-y-1.5"
+                  >
+                    <span style={{ color: palette.inkMuted }} className="block text-xs">
+                      {t.shelf.meaningLabel}
+                    </span>
+                    <span className="block text-base sm:text-lg font-semibold leading-snug">
+                      {activeChunk.meaning}
+                    </span>
+                    {activeChunk.shortMeaningEn && (
+                      <span className="block text-xs sm:text-sm leading-relaxed" style={{ color: palette.inkMuted }}>
+                        EN: {activeChunk.shortMeaningEn}
                       </span>
-                      <span className="block font-semibold">{activeChunk.meaning}</span>
-                      {activeChunk.shortMeaningEn && (
-                        <span className="block text-[11px]" style={{ color: palette.inkMuted }}>
-                          EN: {activeChunk.shortMeaningEn}
-                        </span>
-                      )}
-                      {activeChunk.fullDefEn && activeChunk.fullDefEn !== activeChunk.shortMeaningEn && (
-                        <span className="block text-[11px] opacity-80" style={{ color: palette.inkMuted }}>
-                          {activeChunk.fullDefEn}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ backgroundColor: palette.bgTintB }} className="rounded-xl p-3">
-                      <span style={{ color: palette.inkMuted }} className="block">
-                        {t.shelf.usageLabel}
+                    )}
+                    {activeChunk.fullDefEn && activeChunk.fullDefEn !== activeChunk.shortMeaningEn && (
+                      <span className="block text-xs leading-relaxed opacity-85" style={{ color: palette.inkMuted }}>
+                        {activeChunk.fullDefEn}
                       </span>
-                      <span className="mt-0.5 block font-medium">{activeChunk.usageNote}</span>
-                    </div>
+                    )}
                   </div>
                 </div>
 
