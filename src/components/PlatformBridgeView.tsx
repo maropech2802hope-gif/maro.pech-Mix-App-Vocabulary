@@ -70,8 +70,10 @@ const APPS_SCRIPT_SNIPPET = `var HEADERS = [
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu("✨ maro.pech")
-    .addItem("🔍 Tự điền Nghĩa / IPA / CEFR / Vietsub (25 dòng)", "menuEnrich25")
-    .addItem("⚡ Tự điền thêm 60 dòng trống", "menuEnrich60")
+    .addItem("🔍 Tự điền nhanh 25 dòng trống", "menuEnrich25")
+    .addItem("⚡ Tự điền 60 dòng trống tiếp theo", "menuEnrich60")
+    .addItem("🚀 Tự động chạy ngầm đến hết 100%", "menuStartAutoLoop")
+    .addItem("⏹️ Dừng chạy ngầm", "menuStopAutoLoop")
     .addItem("🔄 Tạo / kiểm tra 17 cột chuẩn", "setupSheet")
     .addToUi();
 }
@@ -86,6 +88,39 @@ function runEnrichToast(limit) {
     "maro.pech",
     6
   );
+}
+
+function menuStartAutoLoop() {
+  menuStopAutoLoop(true);
+  var res = enrichSheetRows(60);
+  if (res.remaining > 0) {
+    ScriptApp.newTrigger("autoEnrichStep").timeBased().everyMinutes(1).create();
+    SpreadsheetApp.getActiveSpreadsheet().toast(
+      "Đã điền 60 dòng! Đã bật chạy ngầm mỗi phút cho " + res.remaining + " dòng còn lại — tự dừng khi xong.",
+      "maro.pech",
+      8
+    );
+  } else {
+    SpreadsheetApp.getActiveSpreadsheet().toast("Hoàn tất 100%! Không còn dòng trống.", "maro.pech", 6);
+  }
+}
+
+function autoEnrichStep() {
+  var res = enrichSheetRows(60);
+  if (res.remaining <= 0) {
+    menuStopAutoLoop(true);
+  }
+}
+
+function menuStopAutoLoop(silent) {
+  ScriptApp.getProjectTriggers().forEach(function(tr) {
+    if (tr.getHandlerFunction() === "autoEnrichStep") {
+      ScriptApp.deleteTrigger(tr);
+    }
+  });
+  if (!silent) {
+    SpreadsheetApp.getActiveSpreadsheet().toast("Đã tắt tự động chạy ngầm.", "maro.pech", 4);
+  }
 }
 
 function setupSheet() {
@@ -217,36 +252,62 @@ function simplifyDefA2B1(def) {
   return s;
 }
 
+function candidateStems(word) {
+  var w = String(word || "").toLowerCase().replace(/[^a-z'-]/g, "");
+  if (!w) return [];
+  var list = [w];
+  if (/ies$/.test(w)) list.push(w.replace(/ies$/, "y"));
+  if (/ied$/.test(w)) list.push(w.replace(/ied$/, "y"));
+  if (/ing$/.test(w)) {
+    list.push(w.replace(/ing$/, ""));
+    list.push(w.replace(/ing$/, "e"));
+  }
+  if (/ed$/.test(w)) {
+    list.push(w.replace(/ed$/, ""));
+    list.push(w.replace(/ed$/, "e"));
+  }
+  if (/ly$/.test(w)) list.push(w.replace(/ly$/, ""));
+  if (/es$/.test(w)) list.push(w.replace(/es$/, ""));
+  if (/s$/.test(w) && w.length > 3) list.push(w.replace(/s$/, ""));
+  var uniq = [];
+  list.forEach(function(item) {
+    if (item && item.length >= 2 && uniq.indexOf(item) === -1) uniq.push(item);
+  });
+  return uniq.slice(0, 3);
+}
+
 function fetchFreeDictInfo(chunk, sentence) {
   var clean = String(chunk || "").replace(/[“”".,!?;:()]+/g, "").trim();
-  var firstWord = clean.split(/\\s+/)[0].toLowerCase();
+  var words = clean.split(/\\s+/);
+  var firstWord = (words[0] || "").toLowerCase();
   var ipa = "";
   var posVi = "";
   var fullDefEn = "";
   var shortEn = "";
   try {
-    if (firstWord && clean.split(/\\s+/).length <= 2) {
-      var res = UrlFetchApp.fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(clean.toLowerCase()), { muteHttpExceptions: true });
-      if (res.getResponseCode() >= 400 && clean.indexOf(" ") !== -1) {
-        res = UrlFetchApp.fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(firstWord), { muteHttpExceptions: true });
-      }
-      if (res.getResponseCode() === 200) {
-        var arr = JSON.parse(res.getContentText() || "[]");
-        var entry = arr[0];
-        if (entry) {
-          ipa = entry.phonetic || "";
-          if (!ipa && entry.phonetics) {
-            for (var i = 0; i < entry.phonetics.length; i++) {
-              if (entry.phonetics[i].text) { ipa = entry.phonetics[i].text; break; }
+    if (firstWord && words.length <= 2) {
+      var queries = words.length === 2 ? [clean.toLowerCase(), firstWord] : candidateStems(firstWord);
+      for (var q = 0; q < queries.length; q++) {
+        var res = UrlFetchApp.fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(queries[q]), { muteHttpExceptions: true });
+        if (res.getResponseCode() === 200) {
+          var arr = JSON.parse(res.getContentText() || "[]");
+          var entry = arr[0];
+          if (entry) {
+            ipa = entry.phonetic || "";
+            if (!ipa && entry.phonetics) {
+              for (var i = 0; i < entry.phonetics.length; i++) {
+                if (entry.phonetics[i].text) { ipa = entry.phonetics[i].text; break; }
+              }
             }
-          }
-          if (entry.meanings && entry.meanings.length) {
-            var m = entry.meanings[0];
-            posVi = posToVi(m.partOfSpeech);
-            if (m.definitions && m.definitions.length) {
-              fullDefEn = String(m.definitions[0].definition || "").trim();
-              shortEn = simplifyDefA2B1(fullDefEn);
+            if (entry.meanings && entry.meanings.length) {
+              var m = entry.meanings[0];
+              posVi = posToVi(m.partOfSpeech);
+              if (m.definitions && m.definitions.length) {
+                fullDefEn = String(m.definitions[0].definition || "").trim();
+                shortEn = simplifyDefA2B1(fullDefEn);
+              }
             }
+            if (fullDefEn || ipa) break;
           }
         }
       }
@@ -256,16 +317,16 @@ function fetchFreeDictInfo(chunk, sentence) {
   var meaningVi = "";
   try {
     meaningVi = LanguageApp.translate(clean, "en", "vi");
-    if (!shortEn && sentence && sentence.toLowerCase() !== clean.toLowerCase()) {
-      shortEn = simplifyDefA2B1(sentence);
+    if (!shortEn && meaningVi && meaningVi.toLowerCase() !== clean.toLowerCase()) {
+      shortEn = LanguageApp.translate(meaningVi, "vi", "en");
     }
   } catch (err) {}
 
   var cefr = estimateCefr(clean, fullDefEn.length);
   return {
     ipa: ipa,
-    posCefr: (posVi || "Cụm từ") + " · " + cefr,
-    shortMeaningEn: shortEn || clean,
+    posCefr: (posVi || (words.length >= 2 ? "Cụm từ" : "Từ vựng")) + " · " + cefr,
+    shortMeaningEn: shortEn || "Idiomatic / contextual expression",
     fullDefEn: fullDefEn || "",
     meaningVi: meaningVi || clean
   };
@@ -301,9 +362,9 @@ function enrichSheetRows(limit) {
     if (!chunk) continue;
     var sentence = String(values[r][3] || "").trim();
     var meaning = String(values[r][4] || "").trim();
-    var ipa = String(values[r][13] || "").trim();
+    var posCefr = String(values[r][14] || "").trim();
     var shortEn = String(values[r][15] || "").trim();
-    if (isPlaceholderMeaning(meaning) || !ipa || !shortEn) {
+    if (isPlaceholderMeaning(meaning) || !posCefr || !shortEn) {
       candidates.push({ rowIdx: r, chunk: chunk, sentence: sentence, meaning: meaning });
     }
   }
