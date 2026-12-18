@@ -315,11 +315,19 @@ export default function App() {
     setChunks((prev) => prev.map((c) => ({ ...c, exportedToAnki: true })));
   };
 
-  const handleMarkFlaggedExportedNotion = () => {
+  const handleMarkFlaggedExportedNotion = (exportedIds?: string[]) => {
+    const idSet = exportedIds ? new Set(exportedIds) : null;
     setChunks((prev) =>
-      prev.map((c) =>
-        c.needsNotion ? { ...c, exportedToNotion: true, syncedToSheet: false } : c
-      )
+      prev.map((c) => {
+        const shouldMark = idSet ? idSet.has(c.id) : Boolean(c.needsNotion);
+        if (!shouldMark) return c;
+        const statusChanged = c.needsNotion && !c.exportedToNotion;
+        return {
+          ...c,
+          exportedToNotion: true,
+          syncedToSheet: statusChanged ? false : c.syncedToSheet,
+        };
+      })
     );
   };
 
@@ -392,6 +400,102 @@ export default function App() {
       const mergedExisting = prev.map((p) => updated.get(p.id) ?? p);
       return [...fresh, ...mergedExisting];
     });
+  };
+
+  const handleImportFromNotion = (rows: Array<ChunkItem & { folderTag?: string }>): { added: number; updated: number; createdFolders: number } => {
+    const nextFolders = [...folders];
+    const folderLookup = new Map<string, string>();
+    for (const f of nextFolders) {
+      folderLookup.set(f.name.trim().toLowerCase(), f.id);
+    }
+
+    let createdFolders = 0;
+    const mappedRows: ChunkItem[] = rows.map((row, idx) => {
+      const folderName = (row.topic || 'Notion Notes').trim();
+      const folderKey = folderName.toLowerCase();
+      let folderId = folderLookup.get(folderKey);
+      if (!folderId) {
+        folderId = `folder-notion-${Date.now()}-${idx}`;
+        nextFolders.push({
+          id: folderId,
+          name: folderName,
+          tag: row.folderTag?.trim() || 'Notion Articles',
+          description: `${folderName} · Notion`,
+          accentHex: palette.spineColors[nextFolders.length % palette.spineColors.length],
+          pattern: 'waves',
+        });
+        folderLookup.set(folderKey, folderId);
+        createdFolders += 1;
+      }
+      const { folderTag: _ignoreTag, ...cleanChunk } = row;
+      return {
+        ...cleanChunk,
+        folderId,
+        exportedToNotion: true,
+      };
+    });
+
+    const byId = new Map(chunks.map((p) => [p.id, p]));
+    const byChunkTopic = new Map(
+      chunks.map((p) => [`${p.chunk.trim().toLowerCase()}::${p.topic.trim().toLowerCase()}`, p])
+    );
+    const fresh: ChunkItem[] = [];
+    const updatedMap = new Map<string, ChunkItem>();
+    const seenIncoming = new Set<string>();
+
+    for (const item of mappedRows) {
+      const key = `${item.chunk.trim().toLowerCase()}::${item.topic.trim().toLowerCase()}`;
+      if (seenIncoming.has(key)) continue;
+      seenIncoming.add(key);
+
+      const existing = byId.get(item.id) ?? byChunkTopic.get(key);
+      if (existing) {
+        const isGenericExistingMeaning =
+          !existing.meaning ||
+          existing.meaning === 'Looked up on Kindle' ||
+          existing.meaning === 'From Kindle Vocabulary Builder' ||
+          existing.meaning === 'From Google Sheet';
+        const nextMeaning =
+          isGenericExistingMeaning && item.meaning && item.meaning !== 'From Notion'
+            ? item.meaning
+            : existing.meaning;
+        const nextUsage =
+          item.usageNote &&
+          item.usageNote !== 'Added in Notion' &&
+          item.usageNote.length > existing.usageNote.length
+            ? item.usageNote
+            : existing.usageNote;
+        const textChanged = nextMeaning !== existing.meaning || nextUsage !== existing.usageNote;
+
+        updatedMap.set(existing.id, {
+          ...existing,
+          folderId: item.folderId,
+          meaning: nextMeaning,
+          usageNote: nextUsage,
+          exportedToNotion: true,
+          syncedToSheet: textChanged ? false : existing.syncedToSheet,
+        });
+      } else {
+        fresh.push({
+          ...item,
+          syncedToSheet: false,
+          exportedToAnki: false,
+          exportedToNotion: true,
+        });
+      }
+    }
+
+    setFolders(nextFolders);
+    setChunks((prev) => {
+      const mergedExisting = prev.map((p) => updatedMap.get(p.id) ?? p);
+      return [...fresh, ...mergedExisting];
+    });
+
+    return {
+      added: fresh.length,
+      updated: updatedMap.size,
+      createdFolders,
+    };
   };
 
   const handleImportKindleBatch = (items: KindleParsedCandidate[]) => {
@@ -618,6 +722,7 @@ export default function App() {
             onMarkAllExportedAnki={handleMarkAllExportedAnki}
             onMarkFlaggedExportedNotion={handleMarkFlaggedExportedNotion}
             onImportFromSheet={handleImportFromSheet}
+            onImportFromNotion={handleImportFromNotion}
             onImportKindleBatch={handleImportKindleBatch}
           />
         )}

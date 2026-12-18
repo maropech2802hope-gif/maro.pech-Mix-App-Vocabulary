@@ -169,6 +169,7 @@ export const TRANSLATIONS: Record<
       deck2Placeholder: string;
       ankiHint: string;
       openAnkiIpad: string;
+      fileUnexportedAnki: string;
       fileStage1: string;
       fileStage2: string;
       notionTitle: string;
@@ -176,7 +177,14 @@ export const TRANSLATIONS: Record<
       notionOwnNote: string;
       notionPlaceholder: string;
       notionDesc: string;
+      notionShowGuide: string;
+      notionHideGuide: string;
+      notionSetupSteps: [string, string, string, string];
+      notionSyntaxTip: string;
       openNotion: string;
+      pushNotion: string;
+      pushAllNotion: string;
+      pullNotion: string;
       copyNotionMd: string;
       copyNotionFlagged: string;
       notionFlaggedCount: string;
@@ -438,16 +446,29 @@ export const TRANSLATIONS: Record<
       deck2Placeholder: 'Deck Stage 2',
       ankiHint: 'Chạm nút dưới để mở thẳng AnkiMobile trên iPad điền sẵn câu khuyết từ, hoặc tải file .txt 5 cột import hàng loạt.',
       openAnkiIpad: 'Mở cụm mới nhất trên Anki iPad',
+      fileUnexportedAnki: 'Tải cụm mới chưa xuất',
       fileStage1: 'File Stage 1',
       fileStage2: 'File Stage 2',
       notionTitle: 'Notion Workspace',
-      notionRole: '03 · Kho bài đọc riêng',
+      notionRole: '03 · Kho bài đọc 2 chiều',
       notionOwnNote: 'Không gian riêng của bạn',
-      notionPlaceholder: 'Dán link trang Notion của bạn...',
-      notionDesc: 'Notion dùng để lưu bài báo & hệ thống ghi chú sâu của riêng bạn. Cầu nối giúp copy nhanh tóm tắt hoặc mở thẳng trang Notion.',
+      notionPlaceholder: 'Dán link trang Notion tổng của bạn...',
+      notionDesc: 'Chỉ cần dán link trang Notion tổng. App tự tạo page con theo từng Folder, tránh trùng từ và kéo ngược từ vựng mới bạn ghi trên Notion về App → Sheet → Anki.',
+      notionShowGuide: 'Hướng dẫn bật Notion 2 chiều',
+      notionHideGuide: 'Ẩn hướng dẫn Notion',
+      notionSetupSteps: [
+        '1. Vào notion.so/my-integrations → New integration → Copy mã Internal Integration Secret.',
+        '2. Mở Google Apps Script đã cài ở cột bên → dán code mới nhất (hỗ trợ cả Sheet + Notion) → vào ⚙️ Cài đặt dự án (Project Settings) → Script Properties → thêm NOTION_TOKEN = mã secret vừa copy.',
+        '3. Bấm Deploy → Manage deployments → biểu tượng bút chì (Edit) → Version: New version → Deploy (giữ nguyên link /exec).',
+        '4. Trên trang Notion tổng, bấm ••• góc phải → Connections → chọn integration của bạn rồi dán link trang Notion tổng vào ô trên.',
+      ],
+      notionSyntaxTip: 'Mẹo ghi từ mới khi đọc bài trên Notion: viết "**cụm từ** — nghĩa | câu ví dụ" hoặc dùng Bảng (Chunk | Nghĩa | Câu | Ghi chú) để kéo về App sạch sẽ, không dính văn bản bài báo.',
       openNotion: 'Mở trang Notion',
-      copyNotionMd: 'Copy toàn bộ sang Notion',
-      copyNotionFlagged: 'Copy mục gắn cờ Notion',
+      pushNotion: 'Đẩy lên Notion',
+      pushAllNotion: 'Đồng bộ toàn bộ Folder lên Notion',
+      pullNotion: 'Kéo từ Notion',
+      copyNotionMd: 'Copy Markdown thủ công',
+      copyNotionFlagged: 'Copy mục gắn cờ',
       notionFlaggedCount: 'mục dài chờ chuyển',
       kindle: {
         role: '00 · Nguồn đọc Kindle (Cuối tuần)',
@@ -715,16 +736,29 @@ export const TRANSLATIONS: Record<
       deck2Placeholder: 'Stage 2 Deck',
       ankiHint: 'Tap below to launch AnkiMobile on iPad pre-filled with the context gap, or download a 5-column .txt batch file.',
       openAnkiIpad: 'Open latest chunk in Anki iPad',
+      fileUnexportedAnki: 'Download unexported',
       fileStage1: 'Stage 1 .txt',
       fileStage2: 'Stage 2 .txt',
       notionTitle: 'Notion Workspace',
-      notionRole: '03 · Deep Reading Hub',
+      notionRole: '03 · 2-Way Reading Hub',
       notionOwnNote: 'Your custom workspace',
-      notionPlaceholder: 'Paste your Notion page URL...',
-      notionDesc: 'Keep your full articles and semantic notes inside your own Notion setup. Use this bridge to copy summaries or jump straight there.',
+      notionPlaceholder: 'Paste your root Notion page URL...',
+      notionDesc: 'Paste just your root Notion hub link. The app creates sub-pages per Folder without duplicates and pulls newly added Notion vocabulary back to App → Sheet → Anki.',
+      notionShowGuide: '2-Way Notion Setup Guide',
+      notionHideGuide: 'Hide Notion Guide',
+      notionSetupSteps: [
+        '1. Go to notion.so/my-integrations → New integration → Copy your Internal Integration Secret.',
+        '2. Open your Google Apps Script project → paste the updated script (handles both Sheet & Notion) → go to ⚙️ Project Settings → Script Properties → add NOTION_TOKEN = your secret.',
+        '3. Click Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy (keeps the same /exec URL).',
+        '4. Open your root Notion page → ••• top right → Connections → connect your integration, then paste the root page URL above.',
+      ],
+      notionSyntaxTip: 'Tip for adding vocab in Notion: write "**chunk** — meaning | context sentence" or use a Table (Chunk | Meaning | Context | Usage) so pulls ignore long article prose.',
       openNotion: 'Open Notion',
-      copyNotionMd: 'Copy all to Notion',
-      copyNotionFlagged: 'Copy flagged for Notion',
+      pushNotion: 'Push Notion',
+      pushAllNotion: 'Sync all Folders to Notion',
+      pullNotion: 'Pull from Notion',
+      copyNotionMd: 'Copy Markdown manually',
+      copyNotionFlagged: 'Copy flagged',
       notionFlaggedCount: 'long items waiting',
       kindle: {
         role: '00 · Kindle Reading Source (Weekly)',

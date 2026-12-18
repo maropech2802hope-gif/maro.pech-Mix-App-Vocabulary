@@ -39,9 +39,25 @@ interface PlatformBridgeViewProps {
   onUpdateConfig: (next: BridgeConfig) => void;
   onMarkAllSyncedSheet: () => void;
   onMarkAllExportedAnki: () => void;
-  onMarkFlaggedExportedNotion: () => void;
+  onMarkFlaggedExportedNotion: (exportedIds?: string[]) => void;
   onImportFromSheet: (rows: Array<ChunkItem & { folderTag?: string }>) => void;
+  onImportFromNotion: (rows: Array<ChunkItem & { folderTag?: string }>) => {
+    added: number;
+    updated: number;
+    createdFolders: number;
+  };
   onImportKindleBatch: (items: KindleParsedCandidate[]) => void;
+}
+
+function extractNotionPageId(rawUrl: string): string | null {
+  const cleaned = rawUrl.trim();
+  if (!cleaned) return null;
+  const dashed = cleaned.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+  if (dashed) return dashed[1].toLowerCase();
+  const compact = cleaned.match(/([0-9a-f]{32})(?:[?#]|$|\s)/i) || cleaned.match(/([0-9a-f]{32})/i);
+  if (!compact) return null;
+  const h = compact[1].toLowerCase();
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 const APPS_SCRIPT_SNIPPET = `var HEADERS = [
@@ -63,14 +79,13 @@ function ensureHeaders(sheet) {
   }
 }
 
-function doPost(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function upsertSheetRows(sheet, items) {
   ensureHeaders(sheet);
-  if (!e || !e.postData || !e.postData.contents) {
-    return ContentService.createTextOutput(JSON.stringify({ status: "ready" }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-  var items = JSON.parse(e.postData.contents);
   var values = sheet.getDataRange().getValues();
   var indexByKey = {};
   for (var r = 1; r < values.length; r++) {
@@ -104,16 +119,389 @@ function doPost(e) {
       sheet.appendRow(row);
     }
   });
-  return ContentService.createTextOutput(JSON.stringify({ status: "ok", count: items.length }))
-    .setMimeType(ContentService.MimeType.JSON);
 }
 
-function doGet() {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  ensureHeaders(sheet);
-  var rows = sheet.getDataRange().getValues();
-  return ContentService.createTextOutput(JSON.stringify(rows.slice(1)))
-    .setMimeType(ContentService.MimeType.JSON);
+function formatNotionUuid(raw) {
+  var h = String(raw || "").replace(/[^0-9a-fA-F]/g, "").slice(0, 32).toLowerCase();
+  if (h.length !== 32) return "";
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+}
+
+function notionFetch(path, method, payload) {
+  var token = PropertiesService.getScriptProperties().getProperty("NOTION_TOKEN") || "";
+  if (!token) {
+    throw new Error("Missing NOTION_TOKEN in Apps Script -> Project Settings -> Script Properties.");
+  }
+  var opts = {
+    method: method || "get",
+    muteHttpExceptions: true,
+    headers: {
+      "Authorization": "Bearer " + token,
+      "Notion-Version": "2022-06-28",
+      "Content-Type": "application/json"
+    }
+  };
+  if (payload) opts.payload = JSON.stringify(payload);
+  var res = UrlFetchApp.fetch("https://api.notion.com/v1" + path, opts);
+  var code = res.getResponseCode();
+  var data = {};
+  try { data = JSON.parse(res.getContentText() || "{}"); } catch (err) {}
+  if (code >= 300) {
+    throw new Error(data.message || ("Notion HTTP " + code));
+  }
+  return data;
+}
+
+function listNotionChildren(blockId) {
+  var all = [];
+  var cursor = "";
+  do {
+    var qs = "/blocks/" + blockId + "/children?page_size=100" + (cursor ? "&start_cursor=" + encodeURIComponent(cursor) : "");
+    var res = notionFetch(qs, "get");
+    if (res.results && res.results.length) {
+      all = all.concat(res.results);
+    }
+    cursor = res.has_more ? res.next_cursor : "";
+  } while (cursor);
+  return all;
+}
+
+function normalizeKey(s) {
+  return String(s || "")
+    .replace(/^[📖📁📝✨•+\\-\\s]+/, "")
+    .trim()
+    .toLowerCase();
+}
+
+function richTextInfo(rt) {
+  if (!rt || !rt.length) return { text: "", firstBold: false };
+  var text = rt.map(function(r) { return r.plain_text || ""; }).join("");
+  var firstNonEmpty = null;
+  for (var i = 0; i < rt.length; i++) {
+    if ((rt[i].plain_text || "").trim()) {
+      firstNonEmpty = rt[i];
+      break;
+    }
+  }
+  var firstBold = Boolean(firstNonEmpty && firstNonEmpty.annotations && firstNonEmpty.annotations.bold);
+  return { text: text, firstBold: firstBold };
+}
+
+function extractLeadingPhrase(line) {
+  var clean = String(line || "").split("\\n")[0].trim();
+  clean = clean.replace(/^(\\*\\*|\\+|Vocab:|Từ:|Chunk:)\\s*/i, "");
+  var sep = clean.match(/^(.{1,90}?)(?:\\*\\*)?(?:\\s+[—–-]\\s+|:\\s+|\\s*\\|\\s*)/);
+  if (sep) return normalizeKey(sep[1]);
+  return normalizeKey(clean.replace(/\\*\\*/g, ""));
+}
+
+function collectExistingNotionKeys(blocks) {
+  var seenIds = {};
+  var seenChunks = {};
+  blocks.forEach(function(b) {
+    var t = b.type;
+    if (t === "table" && b.has_children) {
+      var rows = listNotionChildren(b.id);
+      rows.forEach(function(r) {
+        if (r.table_row && r.table_row.cells && r.table_row.cells.length) {
+          var firstCell = richTextInfo(r.table_row.cells[0]).text;
+          var k = normalizeKey(firstCell);
+          if (k) seenChunks[k] = true;
+        }
+      });
+      return;
+    }
+    var holder = b[t];
+    if (!holder || !holder.rich_text) return;
+    var txt = richTextInfo(holder.rich_text).text;
+    var idMatch = txt.match(/\\[id:([^\\]]+)\\]/);
+    if (idMatch) seenIds[idMatch[1].trim()] = true;
+    var phrase = extractLeadingPhrase(txt);
+    if (phrase) seenChunks[phrase] = true;
+  });
+  return { seenIds: seenIds, seenChunks: seenChunks };
+}
+
+function buildNotionChunkBlock(it) {
+  var stageLabel = it.pass === "pass2" ? "Stage 2" : "Stage 1";
+  var chunkText = String(it.chunk || "").slice(0, 200);
+  var meaningText = String(it.meaning || "").slice(0, 400);
+  var sentenceText = String(it.sentence || "").slice(0, 600);
+  var usageText = String(it.usage || "").slice(0, 400);
+  var metaLine = "\\n[" + stageLabel + " · " + String(it.sourceLabel || "maro.pech").slice(0, 60) + " · id:" + String(it.id || "") + "]";
+  var rt = [
+    { type: "text", text: { content: chunkText }, annotations: { bold: true } },
+    { type: "text", text: { content: meaningText ? " — " + meaningText : "" } }
+  ];
+  if (sentenceText) {
+    rt.push({ type: "text", text: { content: "\\nContext: " + sentenceText }, annotations: { italic: true } });
+  }
+  if (usageText) {
+    rt.push({ type: "text", text: { content: "\\nUsage: " + usageText } });
+  }
+  rt.push({ type: "text", text: { content: metaLine }, annotations: { color: "gray" } });
+  return {
+    object: "block",
+    type: "bulleted_list_item",
+    bulleted_list_item: { rich_text: rt }
+  };
+}
+
+function pushNotionFolders(rootRaw, items) {
+  var rootId = formatNotionUuid(rootRaw);
+  if (!rootId) throw new Error("Invalid Notion root page ID/URL.");
+  var rootChildren = listNotionChildren(rootId);
+  var existingPages = {};
+  rootChildren.forEach(function(b) {
+    if (b.type === "child_page" && b.child_page && b.child_page.title) {
+      existingPages[normalizeKey(b.child_page.title)] = b.id;
+    }
+  });
+
+  var byFolder = {};
+  (items || []).forEach(function(it) {
+    var folderName = String(it.topic || "General").trim() || "General";
+    if (!byFolder[folderName]) byFolder[folderName] = [];
+    byFolder[folderName].push(it);
+  });
+
+  var createdPages = 0;
+  var reusedPages = 0;
+  var appended = 0;
+  var skippedDuplicates = 0;
+
+  Object.keys(byFolder).forEach(function(folderName) {
+    var folderKey = normalizeKey(folderName);
+    var pageId = existingPages[folderKey];
+    var keys = { seenIds: {}, seenChunks: {} };
+
+    if (!pageId) {
+      var created = notionFetch("/pages", "post", {
+        parent: { page_id: rootId },
+        icon: { type: "emoji", emoji: "📖" },
+        properties: {
+          title: [{ type: "text", text: { content: folderName.slice(0, 120) } }]
+        },
+        children: [{
+          object: "block",
+          type: "callout",
+          callout: {
+            icon: { type: "emoji", emoji: "✨" },
+            rich_text: [{
+              type: "text",
+              text: { content: "maro.pech Folder · Add new vocab below as: **chunk** — meaning | context sentence (or use a 2-4 col Table) to pull back to App, Sheet & Anki." }
+            }]
+          }
+        }]
+      });
+      pageId = created.id;
+      existingPages[folderKey] = pageId;
+      createdPages += 1;
+    } else {
+      reusedPages += 1;
+      var blocks = listNotionChildren(pageId);
+      keys = collectExistingNotionKeys(blocks);
+    }
+
+    var toAppend = [];
+    byFolder[folderName].forEach(function(it) {
+      var idKey = String(it.id || "").trim();
+      var chunkKey = normalizeKey(it.chunk);
+      if (!chunkKey) return;
+      if ((idKey && keys.seenIds[idKey]) || keys.seenChunks[chunkKey]) {
+        skippedDuplicates += 1;
+        return;
+      }
+      if (idKey) keys.seenIds[idKey] = true;
+      keys.seenChunks[chunkKey] = true;
+      toAppend.push(buildNotionChunkBlock(it));
+    });
+
+    for (var i = 0; i < toAppend.length; i += 80) {
+      notionFetch("/blocks/" + pageId + "/children", "patch", {
+        children: toAppend.slice(i, i + 80)
+      });
+      appended += Math.min(80, toAppend.length - i);
+    }
+  });
+
+  return {
+    status: "ok",
+    createdPages: createdPages,
+    reusedPages: reusedPages,
+    appended: appended,
+    skippedDuplicates: skippedDuplicates
+  };
+}
+
+function parseVocabEntryFromText(rawText, firstBold, isTodo, folderName, childLines) {
+  var text = String(rawText || "").trim();
+  if (!text) return null;
+  var lines = text.split("\\n").map(function(l) { return l.trim(); }).filter(Boolean);
+  if (childLines && childLines.length) lines = lines.concat(childLines);
+  var head = lines[0];
+
+  var idMatch = text.match(/\\[id:([^\\]]+)\\]/);
+  var isAppBlock = Boolean(idMatch) || lines.some(function(l) { return /^Context:/i.test(l); });
+  var hasPrefix = /^(\\+|Vocab:|Từ:|Chunk:)\\s+/i.test(head);
+  var cleanHead = head.replace(/^(\\+|Vocab:|Từ:|Chunk:)\\s+/i, "").replace(/\\*\\*/g, "").trim();
+
+  var chunk = "";
+  var meaning = "";
+  var sentence = "";
+  var usage = "";
+  var pass = /\\bStage 1\\b/i.test(text) ? "pass1" : "pass2";
+
+  if (cleanHead.indexOf("|") !== -1) {
+    var parts = cleanHead.split("|").map(function(p) { return p.trim(); });
+    var firstSplit = parts[0].match(/^(.+?)\\s+[—–-]\\s+(.+)$/);
+    if (firstSplit) {
+      chunk = firstSplit[1].trim();
+      meaning = firstSplit[2].trim();
+    } else {
+      chunk = parts[0];
+      meaning = parts[1] || "";
+    }
+    sentence = parts[2] || (firstSplit ? parts[1] : "");
+    usage = parts[3] || "";
+  } else {
+    var sep = cleanHead.match(/^(.{1,80}?)(?:\\s+[—–-]\\s+|:\\s+)(.+)$/);
+    if (sep) {
+      chunk = sep[1].trim();
+      meaning = sep[2].trim();
+    } else if (hasPrefix || isTodo) {
+      chunk = cleanHead;
+    }
+  }
+
+  lines.slice(1).forEach(function(ln) {
+    if (/^Context:/i.test(ln)) sentence = ln.replace(/^Context:\\s*/i, "").replace(/^["“]|["”]$/g, "").trim();
+    else if (/^Usage:/i.test(ln)) usage = ln.replace(/^Usage:\\s*/i, "").trim();
+    else if (/^Meaning:/i.test(ln) && !meaning) meaning = ln.replace(/^Meaning:\\s*/i, "").trim();
+  });
+
+  if (!chunk || chunk.length > 80) return null;
+  if (!isAppBlock && !firstBold && !hasPrefix && !isTodo && cleanHead.indexOf("|") === -1) {
+    var wordCount = chunk.split(/\\s+/).length;
+    if (wordCount > 6 || !meaning) return null;
+  }
+
+  return {
+    id: idMatch ? idMatch[1].trim() : "",
+    chunk: chunk,
+    sentence: sentence || chunk,
+    meaning: meaning || "Added in Notion",
+    usage: usage || ("Notion · " + folderName),
+    topic: folderName,
+    pass: pass
+  };
+}
+
+function pullNotionFolders(rootRaw) {
+  var rootId = formatNotionUuid(rootRaw);
+  if (!rootId) throw new Error("Invalid Notion root page ID/URL.");
+  var rootChildren = listNotionChildren(rootId);
+  var items = [];
+  var foldersCount = 0;
+
+  rootChildren.forEach(function(cp) {
+    if (cp.type !== "child_page" || !cp.child_page) return;
+    foldersCount += 1;
+    var folderName = String(cp.child_page.title || "Notion Notes").replace(/^[📖📁]\\s*/, "").trim() || "Notion Notes";
+    var blocks = listNotionChildren(cp.id);
+    var childFetchCount = 0;
+
+    blocks.forEach(function(b) {
+      var t = b.type;
+      if (t === "table" && b.has_children) {
+        var tRows = listNotionChildren(b.id);
+        tRows.forEach(function(tr, rIdx) {
+          if (!tr.table_row || !tr.table_row.cells || tr.table_row.cells.length < 2) return;
+          var c0 = richTextInfo(tr.table_row.cells[0]).text.trim();
+          var c1 = richTextInfo(tr.table_row.cells[1]).text.trim();
+          var c2 = tr.table_row.cells[2] ? richTextInfo(tr.table_row.cells[2]).text.trim() : "";
+          var c3 = tr.table_row.cells[3] ? richTextInfo(tr.table_row.cells[3]).text.trim() : "";
+          if (rIdx === 0 && /^(chunk|word|term|từ|cụm)/i.test(c0)) return;
+          if (!c0 || c0.length > 80) return;
+          var c1LooksSentence = c2 && c1.toLowerCase().indexOf(c0.toLowerCase()) !== -1 && c1.length > c2.length;
+          items.push({
+            id: "",
+            chunk: c0,
+            meaning: (c1LooksSentence ? c2 : c1) || "Added in Notion",
+            sentence: (c1LooksSentence ? c1 : c2) || c0,
+            usage: c3 || ("Notion · " + folderName),
+            topic: folderName,
+            pass: "pass2"
+          });
+        });
+        return;
+      }
+
+      if (["bulleted_list_item", "numbered_list_item", "to_do", "callout", "quote", "toggle", "paragraph"].indexOf(t) === -1) {
+        return;
+      }
+      var holder = b[t];
+      if (!holder || !holder.rich_text) return;
+      var info = richTextInfo(holder.rich_text);
+      if (!info.text || info.text.indexOf("maro.pech Folder ·") === 0) return;
+
+      var childLines = [];
+      if (b.has_children && info.text.indexOf("Context:") === -1 && childFetchCount < 25) {
+        childFetchCount += 1;
+        var sub = listNotionChildren(b.id);
+        sub.forEach(function(sb) {
+          var sh = sb[sb.type];
+          if (sh && sh.rich_text) childLines.push(richTextInfo(sh.rich_text).text);
+        });
+      }
+
+      var parsed = parseVocabEntryFromText(info.text, info.firstBold, t === "to_do", folderName, childLines);
+      if (parsed) items.push(parsed);
+    });
+  });
+
+  return {
+    status: "ok",
+    foldersCount: foldersCount,
+    items: items
+  };
+}
+
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+      ensureHeaders(sheet);
+      return jsonOut({ status: "ready" });
+    }
+    var payload = JSON.parse(e.postData.contents);
+    if (Array.isArray(payload)) {
+      var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+      upsertSheetRows(sheet, payload);
+      return jsonOut({ status: "ok", count: payload.length });
+    }
+    if (payload && payload.action === "pushNotion") {
+      return jsonOut(pushNotionFolders(payload.rootPageId, payload.items || []));
+    }
+    return jsonOut({ status: "error", message: "Unknown POST action." });
+  } catch (err) {
+    return jsonOut({ status: "error", message: String(err && err.message ? err.message : err) });
+  }
+}
+
+function doGet(e) {
+  try {
+    var action = e && e.parameter ? e.parameter.action : "";
+    if (action === "pullNotion") {
+      return jsonOut(pullNotionFolders(e.parameter.rootPageId || ""));
+    }
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    ensureHeaders(sheet);
+    var rows = sheet.getDataRange().getValues();
+    return jsonOut(rows.slice(1));
+  } catch (err) {
+    return jsonOut({ status: "error", message: String(err && err.message ? err.message : err) });
+  }
 }`;
 
 const VALID_RATINGS: SrsRating[] = ['again', 'hard', 'good', 'easy'];
@@ -130,13 +518,16 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
   onMarkAllExportedAnki,
   onMarkFlaggedExportedNotion,
   onImportFromSheet,
+  onImportFromNotion,
   onImportKindleBatch,
 }) => {
   const t = TRANSLATIONS[language];
   const [subTab, setSubTab] = useState<'sync' | 'guide'>(initialSubTab);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showAppsScript, setShowAppsScript] = useState(false);
+  const [showNotionGuide, setShowNotionGuide] = useState(false);
   const [sheetStatus, setSheetStatus] = useState<string | null>(null);
+  const [notionStatus, setNotionStatus] = useState<string | null>(null);
 
   // Kindle Weekly Sync state
   const [kindleCandidates, setKindleCandidates] = useState<KindleParsedCandidate[]>([]);
@@ -323,8 +714,13 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
     setTimeout(() => setKindleSuccess(null), 4000);
   };
 
-  const buildAnkiTypingTxt = (passFilter?: 'pass1' | 'pass2') => {
-    const list = passFilter ? chunks.filter((c) => c.pass === passFilter) : chunks;
+  const buildAnkiTypingTxt = (filter?: 'pass1' | 'pass2' | 'unexported') => {
+    const list =
+      filter === 'unexported'
+        ? chunks.filter((c) => !c.exportedToAnki)
+        : filter
+          ? chunks.filter((c) => c.pass === filter)
+          : chunks;
     return list
       .map((c) => {
         const front = `${c.contextBefore}[____]${c.contextAfter}<br><small>${c.meaning}</small>`;
@@ -372,12 +768,16 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
       sourceLabel: c.sourceLabel,
     }));
     try {
-      await fetch(config.sheetWebhookUrl.trim(), {
+      const res = await fetch(config.sheetWebhookUrl.trim(), {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(payload),
       });
+      const json = (await res.json().catch(() => ({}))) as { status?: string; message?: string };
+      if (json.status === 'error') {
+        setSheetStatus(json.message || 'Sheet sync error.');
+        return;
+      }
       onMarkAllSyncedSheet();
       setSheetStatus(
         language === 'vi'
@@ -386,7 +786,212 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
       );
       setTimeout(() => setSheetStatus(null), 3500);
     } catch {
-      setSheetStatus(language === 'vi' ? 'Lỗi kết nối Apps Script.' : 'Apps Script request failed.');
+      try {
+        await fetch(config.sheetWebhookUrl.trim(), {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        onMarkAllSyncedSheet();
+        setSheetStatus(
+          language === 'vi'
+            ? `Đã đồng bộ ${payload.length} dòng chuẩn lên Sheet!`
+            : `Synced ${payload.length} rows to Sheet!`
+        );
+        setTimeout(() => setSheetStatus(null), 3500);
+      } catch {
+        setSheetStatus(language === 'vi' ? 'Lỗi kết nối Apps Script.' : 'Apps Script request failed.');
+      }
+    }
+  };
+
+  const notionRootId = useMemo(() => extractNotionPageId(config.notionPageUrl), [config.notionPageUrl]);
+
+  const handlePushToNotion = async (pushAll = false) => {
+    const webhook = config.sheetWebhookUrl.trim();
+    if (!webhook) {
+      setNotionStatus(
+        language === 'vi'
+          ? 'Cần dán link Apps Script /exec ở cột Google Sheet trước.'
+          : 'Paste your Apps Script /exec URL in the Google Sheet card first.'
+      );
+      return;
+    }
+    if (!notionRootId) {
+      setNotionStatus(
+        language === 'vi'
+          ? 'Link trang Notion tổng chưa hợp lệ (thiếu Page ID 32 ký tự).'
+          : 'Invalid root Notion page URL (missing 32-char Page ID).'
+      );
+      return;
+    }
+
+    const targetList = pushAll
+      ? chunks
+      : flaggedNotion.length > 0
+        ? flaggedNotion
+        : chunks.filter((c) => !c.exportedToNotion);
+
+    if (targetList.length === 0) {
+      setNotionStatus(
+        language === 'vi'
+          ? 'Mọi mục hiện tại đã có trên Notion. Bấm "Đồng bộ toàn bộ Folder" nếu muốn rà soát lại.'
+          : 'Everything is already marked on Notion. Click "Sync all Folders" to verify.'
+      );
+      return;
+    }
+
+    setNotionStatus(
+      language === 'vi'
+        ? `Đang đồng bộ ${targetList.length} mục theo từng Folder lên Notion...`
+        : `Syncing ${targetList.length} items into Notion Folder pages...`
+    );
+
+    const payload = {
+      action: 'pushNotion',
+      rootPageId: notionRootId,
+      items: targetList.map((c) => ({
+        id: c.id,
+        chunk: c.chunk,
+        sentence: `${c.contextBefore}${c.chunk}${c.contextAfter}`,
+        meaning: c.meaning,
+        usage: c.usageNote,
+        topic: c.topic || 'General',
+        pass: c.pass,
+        sourceLabel: c.sourceLabel,
+      })),
+    };
+
+    try {
+      const res = await fetch(webhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as {
+        status?: string;
+        message?: string;
+        createdPages?: number;
+        reusedPages?: number;
+        appended?: number;
+        skippedDuplicates?: number;
+      };
+      if (json.status !== 'ok') {
+        setNotionStatus(
+          json.message ||
+            (language === 'vi'
+              ? 'Chưa đẩy được. Hãy cập nhật code Apps Script mới & thêm NOTION_TOKEN.'
+              : 'Push failed. Update Apps Script & add NOTION_TOKEN in Script Properties.')
+        );
+        return;
+      }
+      onMarkFlaggedExportedNotion(targetList.map((c) => c.id));
+      setNotionStatus(
+        language === 'vi'
+          ? `Xong! Tạo mới ${json.createdPages ?? 0} page · dùng lại ${json.reusedPages ?? 0} page · thêm ${json.appended ?? 0} từ · bỏ qua ${json.skippedDuplicates ?? 0} trùng lặp.`
+          : `Done! Created ${json.createdPages ?? 0} pages · reused ${json.reusedPages ?? 0} · added ${json.appended ?? 0} · skipped ${json.skippedDuplicates ?? 0} duplicates.`
+      );
+    } catch {
+      setNotionStatus(
+        language === 'vi'
+          ? 'Không đọc được phản hồi Apps Script. Hãy đảm bảo đã Deploy phiên bản mới với quyền Anyone.'
+          : 'Could not reach Apps Script. Deploy a New version with access set to Anyone.'
+      );
+    }
+  };
+
+  const handlePullFromNotion = async () => {
+    const webhook = config.sheetWebhookUrl.trim();
+    if (!webhook || !notionRootId) {
+      setNotionStatus(
+        language === 'vi'
+          ? 'Cần có link Apps Script /exec (cột bên) và link trang Notion tổng hợp lệ.'
+          : 'Need both the Apps Script /exec URL and a valid root Notion page URL.'
+      );
+      return;
+    }
+
+    setNotionStatus(
+      language === 'vi'
+        ? 'Đang quét các page con trên Notion để lấy từ vựng mới...'
+        : 'Scanning Notion folder sub-pages for vocabulary...'
+    );
+
+    try {
+      const sep = webhook.includes('?') ? '&' : '?';
+      const res = await fetch(
+        `${webhook}${sep}action=pullNotion&rootPageId=${encodeURIComponent(notionRootId)}`
+      );
+      const json = (await res.json()) as {
+        status?: string;
+        message?: string;
+        foldersCount?: number;
+        items?: Array<{
+          id?: string;
+          chunk: string;
+          sentence?: string;
+          meaning?: string;
+          usage?: string;
+          topic?: string;
+          pass?: string;
+        }>;
+      };
+      if (json.status !== 'ok') {
+        setNotionStatus(
+          json.message ||
+            (language === 'vi'
+              ? 'Lỗi đọc Notion. Kiểm tra NOTION_TOKEN và Connections trên trang Notion tổng.'
+              : 'Failed to read Notion. Check NOTION_TOKEN and root page Connections.')
+        );
+        return;
+      }
+
+      const rawItems = json.items ?? [];
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const mapped: Array<ChunkItem & { folderTag?: string }> = rawItems
+        .filter((it) => it && it.chunk && it.chunk.trim())
+        .map((it, idx) => {
+          const chunk = it.chunk.trim();
+          const sentence = (it.sentence || chunk).trim();
+          const idxPos = sentence.toLowerCase().indexOf(chunk.toLowerCase());
+          const topic = (it.topic || 'Notion Notes').trim();
+          return {
+            id: it.id?.trim() || `chunk-notion-${Date.now()}-${idx}`,
+            folderId: '',
+            folderTag: 'Notion Articles',
+            dateKey: todayKey,
+            chunk,
+            contextBefore: idxPos >= 0 ? sentence.slice(0, idxPos) : `${sentence} (`,
+            contextAfter: idxPos >= 0 ? sentence.slice(idxPos + chunk.length) : ')',
+            meaning: (it.meaning || 'Added in Notion').trim(),
+            usageNote: (it.usage || `Notion · ${topic}`).trim(),
+            topic,
+            sourceLabel: `Notion · ${topic}`,
+            pass: it.pass === 'pass1' ? 'pass1' : 'pass2',
+            distractors: ['general term', 'common phrase', 'reading note'],
+            colorHex: palette.accent,
+            syncedToSheet: false,
+            exportedToAnki: false,
+            exportedToNotion: true,
+            needsNotion: false,
+            practicedCount: 0,
+            ratingHistory: { again: 0, hard: 0, good: 0, easy: 0 },
+          };
+        });
+
+      const summary = onImportFromNotion(mapped);
+      setNotionStatus(
+        language === 'vi'
+          ? `Quét ${json.foldersCount ?? 0} page Notion: thêm ${summary.added} từ mới (${summary.createdFolders} Folder mới), cập nhật ${summary.updated} từ — sẵn sàng đẩy Sheet & Anki!`
+          : `Scanned ${json.foldersCount ?? 0} Notion pages: added ${summary.added} new (${summary.createdFolders} new folders), updated ${summary.updated} — ready for Sheet & Anki!`
+      );
+    } catch {
+      setNotionStatus(
+        language === 'vi'
+          ? 'Không kết nối được Apps Script (hãy Deploy New version với quyền Anyone).'
+          : 'Could not connect to Apps Script (deploy a New version with access Anyone).'
+      );
     }
   };
 
@@ -926,6 +1531,19 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
+            <button
+              type="button"
+              disabled={pendingAnki.length === 0}
+              onClick={() => {
+                downloadFile('anki_unexported_new.txt', buildAnkiTypingTxt('unexported'));
+                onMarkAllExportedAnki();
+              }}
+              style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {t.bridge.fileUnexportedAnki} ({pendingAnki.length})
+            </button>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -934,7 +1552,7 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
                   onMarkAllExportedAnki();
                 }}
                 style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl border text-xs font-medium cursor-pointer"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border text-xs font-medium cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 {t.bridge.fileStage1}
@@ -946,7 +1564,7 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
                   onMarkAllExportedAnki();
                 }}
                 style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl border text-xs font-medium cursor-pointer"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border text-xs font-medium cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 {t.bridge.fileStage2}
@@ -955,14 +1573,14 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
           </div>
         </div>
 
-        {/* 3. Notion */}
+        {/* 3. Notion 2-Way Folder Sync */}
         <div
           style={{ backgroundColor: palette.bgTintC, borderColor: palette.border }}
           className="rounded-2xl border p-5 flex flex-col justify-between space-y-4"
         >
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span style={{ color: palette.inkMuted }}>{t.bridge.notionRole}</span>
+              <span className="font-mono" style={{ color: palette.inkMuted }}>{t.bridge.notionRole}</span>
               <span className="font-medium tabular-nums" style={{ color: palette.inkPrimary }}>
                 {flaggedNotion.length} {t.bridge.notionFlaggedCount}
               </span>
@@ -976,52 +1594,107 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
               style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
               className="w-full min-h-[42px] rounded-xl border px-3 text-xs focus:outline-none"
             />
-            <p className="text-[11px] leading-relaxed" style={{ color: palette.inkMuted }}>
-              {t.bridge.notionDesc}
-            </p>
+            {notionStatus ? (
+              <div
+                style={{ backgroundColor: palette.bgSurface, color: palette.inkPrimary }}
+                className="rounded-xl px-3 py-2 text-[11px] font-medium leading-relaxed"
+              >
+                {notionStatus}
+              </div>
+            ) : (
+              <p className="text-[11px] leading-relaxed" style={{ color: palette.inkMuted }}>
+                {t.bridge.notionDesc}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowNotionGuide((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline cursor-pointer"
+              style={{ color: palette.inkMuted }}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              {showNotionGuide ? t.bridge.notionHideGuide : t.bridge.notionShowGuide}
+            </button>
+            {showNotionGuide && (
+              <div className="space-y-2">
+                <ol
+                  style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkMuted }}
+                  className="rounded-xl border p-3 text-[11px] space-y-1.5 leading-relaxed"
+                >
+                  {t.bridge.notionSetupSteps.map((st, idx) => (
+                    <li key={idx}>{st}</li>
+                  ))}
+                </ol>
+                <p
+                  style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
+                  className="rounded-xl border px-3 py-2 text-[11px] leading-relaxed"
+                >
+                  {t.bridge.notionSyntaxTip}
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 pt-2 border-t" style={{ borderColor: palette.border }}>
-            <a
-              href={config.notionPageUrl || 'https://www.notion.so'}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ backgroundColor: palette.accent, color: palette.accentText }}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-medium"
-            >
-              {t.bridge.openNotion}
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!notionRootId || !config.sheetWebhookUrl.trim()}
+                onClick={() => handlePushToNotion(false)}
+                style={{ backgroundColor: palette.accent, color: palette.accentText }}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-medium disabled:opacity-40 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {t.bridge.pushNotion}
+              </button>
+              <button
+                type="button"
+                disabled={!notionRootId || !config.sheetWebhookUrl.trim()}
+                onClick={handlePullFromNotion}
+                style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium disabled:opacity-40 cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {t.bridge.pullNotion}
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => {
-                copyText('notion-flagged', buildNotionMarkdown(true));
-                onMarkFlaggedExportedNotion();
-              }}
+              disabled={!notionRootId || !config.sheetWebhookUrl.trim()}
+              onClick={() => handlePushToNotion(true)}
               style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
-              className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium cursor-pointer"
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium disabled:opacity-40 cursor-pointer"
             >
-              {copiedKey === 'notion-flagged' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-700" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copiedKey === 'notion-flagged'
-                ? t.bridge.copied
-                : `${t.bridge.copyNotionFlagged} (${flaggedNotion.length})`}
+              <Send className="h-3.5 w-3.5" />
+              {t.bridge.pushAllNotion} ({chunks.length})
             </button>
-            <button
-              type="button"
-              onClick={() => copyText('notion-md', buildNotionMarkdown(false))}
-              style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkMuted }}
-              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium cursor-pointer"
-            >
-              {copiedKey === 'notion-md' ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedKey === 'notion-md' ? t.bridge.copied : t.bridge.copyNotionMd}
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href={config.notionPageUrl || 'https://www.notion.so'}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkMuted }}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border text-[11px] font-medium"
+              >
+                {t.bridge.openNotion}
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  copyText('notion-md', buildNotionMarkdown(flaggedNotion.length > 0));
+                  if (flaggedNotion.length > 0) onMarkFlaggedExportedNotion();
+                }}
+                style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkMuted }}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border text-[11px] font-medium cursor-pointer"
+              >
+                {copiedKey === 'notion-md' ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
+                {copiedKey === 'notion-md' ? t.bridge.copied : t.bridge.copyNotionMd}
+              </button>
+            </div>
           </div>
         </div>
-          </div>
+      </div>
         </>
       )}
     </div>
