@@ -87,6 +87,7 @@ export interface DailyActivityEntry {
   hard: number;
   good: number;
   easy: number;
+  studyMinutes?: number;
 }
 
 export interface AppSettings {

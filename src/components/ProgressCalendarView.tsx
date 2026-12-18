@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { ThemePalette } from '../data/themes';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
@@ -19,6 +19,7 @@ interface ProgressCalendarViewProps {
   dailyLoadGoal: number;
   dailyPracticeGoal: number;
   practiceLog: Record<string, DailyActivityEntry>;
+  onAddStudyMinutes?: (minutes: number) => void;
 }
 
 interface DayMetrics {
@@ -58,6 +59,20 @@ function shiftMonth(year: number, month: number, delta: number): { year: number;
   return { year: d.getFullYear(), month: d.getMonth() };
 }
 
+function formatMinutesLabel(mins: number): string {
+  if (mins <= 0) return '0 min';
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function formatTimerClock(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
   chunks,
   folders,
@@ -66,6 +81,7 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
   dailyLoadGoal,
   dailyPracticeGoal,
   practiceLog,
+  onAddStudyMinutes,
 }) => {
   const t = TRANSLATIONS[language];
   const todayKey = useMemo(() => getLocalTodayKey(), []);
@@ -76,6 +92,44 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
   const [viewMonth, setViewMonth] = useState<number>(() => todayDateObj.getMonth()); // 0-indexed
   const [selectedDate, setSelectedDate] = useState<string | null>(() => todayKey);
   const [showAllDayItems, setShowAllDayItems] = useState(false);
+
+  // Live focus study timer inside Streak Garden
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const loggedMinutesRef = useRef(0);
+
+  useEffect(() => {
+    if (!isTimerRunning) return;
+    const interval = window.setInterval(() => {
+      setElapsedSec((prev) => {
+        const next = prev + 1;
+        const wholeMins = Math.floor(next / 60);
+        if (wholeMins > loggedMinutesRef.current) {
+          const delta = wholeMins - loggedMinutesRef.current;
+          loggedMinutesRef.current = wholeMins;
+          onAddStudyMinutes?.(delta);
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [isTimerRunning, onAddStudyMinutes]);
+
+  const handleToggleTimer = () => {
+    if (isTimerRunning) {
+      // Save partial session minute if stopped after at least 30 seconds beyond last saved minute
+      const leftoverSec = elapsedSec - loggedMinutesRef.current * 60;
+      if (leftoverSec >= 30) {
+        loggedMinutesRef.current += 1;
+        onAddStudyMinutes?.(1);
+      }
+      setIsTimerRunning(false);
+    } else {
+      loggedMinutesRef.current = 0;
+      setElapsedSec(0);
+      setIsTimerRunning(true);
+    }
+  };
 
   const safeLoadGoal = Math.max(1, dailyLoadGoal || 5);
   const safePracticeGoal = Math.max(1, dailyPracticeGoal || 10);
@@ -266,6 +320,34 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
       overallHealthPct,
     };
   }, [viewYear, viewMonth, viewedMonthPrefix, metricsByDate, chunks, summaryStats.mastered]);
+
+  // Study Time stats (real tracked minutes from timer + active day averages)
+  const studyTimeStats = useMemo(() => {
+    const inspectKey = selectedDate ?? todayKey;
+    const inspectMetrics = metricsByDate[inspectKey];
+    const inspectMinutes = practiceLog[inspectKey]?.studyMinutes ?? 0;
+
+    let monthMinutes = 0;
+    let totalMinutes = 0;
+    let daysWithMinutes = 0;
+    for (const [k, entry] of Object.entries(practiceLog)) {
+      const m = entry.studyMinutes ?? 0;
+      totalMinutes += m;
+      if (m > 0) daysWithMinutes += 1;
+      if (k.startsWith(viewedMonthPrefix)) monthMinutes += m;
+    }
+
+    const avgMinutes = daysWithMinutes > 0 ? Math.round(totalMinutes / daysWithMinutes) : 0;
+    return {
+      inspectKey,
+      inspectMinutes,
+      inspectLoaded: inspectMetrics?.loaded ?? 0,
+      inspectPracticed: inspectMetrics?.practiced ?? 0,
+      monthMinutes,
+      totalMinutes,
+      avgMinutes,
+    };
+  }, [selectedDate, todayKey, metricsByDate, practiceLog, viewedMonthPrefix]);
 
   // Activity Trend (Line Chart) points for the selected Period (scoped around viewedMonth/viewYear)
   const trendSeries = useMemo(() => {
@@ -852,109 +934,321 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Learning Health Donut (from user's dashboard!) */}
-        <div
-          style={surfaceStyle}
-          className="lg:col-span-4 rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-5 backdrop-blur-md"
-        >
-          <div>
-            <h2 className="font-editorial text-lg font-semibold" style={{ color: palette.inkPrimary }}>
-              {t.progress.healthTitle}
-            </h2>
-            <p className="mt-0.5 text-[11px]" style={{ color: palette.inkMuted }}>
-              {t.progress.healthSubtitle}
-            </p>
-          </div>
-
-          {/* Donut Ring */}
-          <div className="flex items-center justify-center py-2">
-            <div className="relative h-36 w-36 flex items-center justify-center">
-              <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
-                <circle
-                  cx="64"
-                  cy="64"
-                  r={donutRadius}
-                  fill="none"
-                  stroke={palette.bgSoft}
-                  strokeWidth="12"
-                />
-                <circle
-                  cx="64"
-                  cy="64"
-                  r={donutRadius}
-                  fill="none"
-                  stroke={palette.accent}
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  strokeDasharray={donutCircumference}
-                  strokeDashoffset={donutOffset}
-                />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-mono text-3xl font-semibold tabular-nums">
-                  {monthHealth.overallHealthPct}%
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Breakdown Rows */}
-          <div className="space-y-2.5 text-xs">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <span style={{ color: palette.inkMuted }}>{t.progress.healthLoadPace}</span>
-                <span className="font-mono font-semibold tabular-nums">
-                  {monthHealth.loadPacePct}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: palette.bgSoft }}>
-                <div
-                  className="h-full rounded-full"
-                  style={{ width: `${monthHealth.loadPacePct}%`, backgroundColor: loadColor }}
-                />
-              </div>
+        {/* Right Column: Learning Health + Study Time + Streak Garden (matches calendar height) */}
+        <div className="lg:col-span-4 flex flex-col gap-4 justify-between">
+          {/* 1. Learning Health (compact donut + bars) */}
+          <div
+            style={surfaceStyle}
+            className="rounded-2xl border p-4 sm:p-5 space-y-3 backdrop-blur-md"
+          >
+            <div>
+              <h2 className="font-editorial text-base font-semibold" style={{ color: palette.inkPrimary }}>
+                {t.progress.healthTitle}
+              </h2>
+              <p className="text-[11px]" style={{ color: palette.inkMuted }}>
+                {t.progress.healthSubtitle}
+              </p>
             </div>
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <span style={{ color: palette.inkMuted }}>{t.progress.healthVocabMemory}</span>
-                <span className="font-mono font-semibold tabular-nums">
-                  {monthHealth.vocabMemoryPct}%
-                </span>
+            <div className="flex items-center gap-4">
+              <div className="relative h-24 w-24 shrink-0 flex items-center justify-center">
+                <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={donutRadius}
+                    fill="none"
+                    stroke={palette.bgSoft}
+                    strokeWidth="14"
+                  />
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={donutRadius}
+                    fill="none"
+                    stroke={palette.accent}
+                    strokeWidth="14"
+                    strokeLinecap="round"
+                    strokeDasharray={donutCircumference}
+                    strokeDashoffset={donutOffset}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span className="font-mono text-xl font-semibold tabular-nums">
+                    {monthHealth.overallHealthPct}%
+                  </span>
+                </div>
               </div>
-              <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: palette.bgSoft }}>
-                <div
-                  className="h-full rounded-full"
-                  style={{ width: `${monthHealth.vocabMemoryPct}%`, backgroundColor: bothColor }}
-                />
-              </div>
-            </div>
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <span style={{ color: palette.inkMuted }}>{t.progress.healthPracticeCoverage}</span>
-                <span className="font-mono font-semibold tabular-nums">
-                  {monthHealth.practiceCoveragePct}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: palette.bgSoft }}>
-                <div
-                  className="h-full rounded-full"
-                  style={{ width: `${monthHealth.practiceCoveragePct}%`, backgroundColor: practiceColor }}
-                />
+              <div className="flex-1 min-w-0 space-y-2 text-[11px]">
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate" style={{ color: palette.inkMuted }}>
+                      {t.progress.healthLoadPace}
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums shrink-0">
+                      {monthHealth.loadPacePct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: palette.bgSoft }}>
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${monthHealth.loadPacePct}%`, backgroundColor: loadColor }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate" style={{ color: palette.inkMuted }}>
+                      {t.progress.healthVocabMemory}
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums shrink-0">
+                      {monthHealth.vocabMemoryPct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: palette.bgSoft }}>
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${monthHealth.vocabMemoryPct}%`, backgroundColor: bothColor }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate" style={{ color: palette.inkMuted }}>
+                      {t.progress.healthPracticeCoverage}
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums shrink-0">
+                      {monthHealth.practiceCoveragePct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: palette.bgSoft }}>
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${monthHealth.practiceCoveragePct}%`, backgroundColor: practiceColor }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
             <div
-              className="pt-2.5 border-t flex items-center justify-between text-[11px]"
+              className="pt-2 border-t flex items-center justify-between text-[11px]"
               style={{ borderColor: palette.border, color: palette.inkMuted }}
             >
-              <span>{formatMonthHeading(viewYear, viewMonth, language)}</span>
+              <span className="capitalize">{formatMonthHeading(viewYear, viewMonth, language)}</span>
               <span className="font-mono font-semibold tabular-nums" style={{ color: palette.inkPrimary }}>
                 {monthHealth.monthActiveDays} {t.progress.stats.activeDays.toLowerCase()}
               </span>
             </div>
           </div>
+
+          {/* 2. Study Time (Selected Day + Monthly/Total Metrics) */}
+          <div
+            style={surfaceStyle}
+            className="rounded-2xl border p-4 sm:p-5 space-y-3 backdrop-blur-md"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-editorial text-base font-semibold" style={{ color: palette.inkPrimary }}>
+                  {language === 'vi' ? 'Thời gian học' : 'Study Time'}
+                </h2>
+                <p className="text-[11px]" style={{ color: palette.inkMuted }}>
+                  {language === 'vi'
+                    ? 'Chạm một ngày trên lịch để xem chi tiết.'
+                    : 'Tap any calendar day to inspect that day.'}
+                </p>
+              </div>
+              <span
+                className="font-mono text-[10px] font-medium tabular-nums shrink-0 pt-0.5"
+                style={{ color: palette.inkMuted }}
+              >
+                {studyTimeStats.inspectKey}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div style={{ backgroundColor: palette.bgTintA }} className="rounded-xl p-2.5">
+                <div className="text-[10px]" style={{ color: palette.inkMuted }}>
+                  {language === 'vi' ? 'Thời gian' : 'Study time'}
+                </div>
+                <div className="font-mono text-sm font-semibold tabular-nums">
+                  {formatMinutesLabel(studyTimeStats.inspectMinutes)}
+                </div>
+              </div>
+              <div style={{ backgroundColor: palette.bgCanvas }} className="rounded-xl p-2.5">
+                <div className="text-[10px]" style={{ color: palette.inkMuted }}>
+                  {language === 'vi' ? 'Đã nạp' : 'Loaded'}
+                </div>
+                <div className="font-mono text-sm font-semibold tabular-nums">
+                  {studyTimeStats.inspectLoaded} {t.hero.chunksUnit}
+                </div>
+              </div>
+              <div style={{ backgroundColor: palette.bgCanvas }} className="rounded-xl p-2.5">
+                <div className="text-[10px]" style={{ color: palette.inkMuted }}>
+                  {language === 'vi' ? 'Ôn tập' : 'Practice'}
+                </div>
+                <div className="font-mono text-sm font-semibold tabular-nums">
+                  {studyTimeStats.inspectPracticed} {language === 'vi' ? 'lượt' : 'recalls'}
+                </div>
+              </div>
+              <div style={{ backgroundColor: palette.bgCanvas }} className="rounded-xl p-2.5">
+                <div className="text-[10px]" style={{ color: palette.inkMuted }}>
+                  {language === 'vi' ? 'Tháng này' : 'This month'}
+                </div>
+                <div className="font-mono text-sm font-semibold tabular-nums">
+                  {formatMinutesLabel(studyTimeStats.monthMinutes)}
+                </div>
+              </div>
+              <div style={{ backgroundColor: palette.bgCanvas }} className="rounded-xl p-2.5">
+                <div className="text-[10px]" style={{ color: palette.inkMuted }}>
+                  {language === 'vi' ? 'TB / ngày học' : 'Avg / active day'}
+                </div>
+                <div className="font-mono text-sm font-semibold tabular-nums">
+                  {formatMinutesLabel(studyTimeStats.avgMinutes)}
+                </div>
+              </div>
+              <div style={{ backgroundColor: palette.bgCanvas }} className="rounded-xl p-2.5">
+                <div className="text-[10px]" style={{ color: palette.inkMuted }}>
+                  {language === 'vi' ? 'Tổng đã lưu' : 'Tracked total'}
+                </div>
+                <div className="font-mono text-sm font-semibold tabular-nums">
+                  {formatMinutesLabel(studyTimeStats.totalMinutes)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Streak Garden (Blooming flowers per 5 Goal Days + Working Study Timer) */}
+          {(() => {
+            const flowersEarned = Math.min(6, Math.floor(monthHealth.monthGoalDays / 5));
+            const progressTowardNext = monthHealth.monthGoalDays % 5;
+            const daysToNext = monthHealth.monthGoalDays >= 30 ? 0 : 5 - progressTowardNext;
+            const bloomColors = [
+              palette.accent,
+              palette.spineColors[2] || '#B45309',
+              palette.spineColors[1] || '#6B705C',
+              palette.accent,
+              palette.spineColors[3] || '#8C5E58',
+              palette.spineColors[0] || palette.accent,
+            ];
+
+            return (
+              <div
+                style={surfaceStyle}
+                className="rounded-2xl border p-4 sm:p-5 space-y-3 backdrop-blur-md"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="font-editorial text-base font-semibold" style={{ color: palette.inkPrimary }}>
+                      Streak Garden
+                    </h2>
+                    <p className="text-[11px] leading-snug" style={{ color: palette.inkMuted }}>
+                      {language === 'vi'
+                        ? `Mỗi 5 ngày đạt mục tiêu nở 1 hoa · còn ${daysToNext} ngày tới hoa kế.`
+                        : `1 bloom per 5 Goal Days · ${daysToNext} days to next bloom.`}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleTimer}
+                    style={{
+                      backgroundColor: isTimerRunning ? palette.accent : palette.bgInput,
+                      color: isTimerRunning ? palette.accentText : palette.inkPrimary,
+                      borderColor: isTimerRunning ? palette.accent : palette.borderInput,
+                    }}
+                    className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90"
+                  >
+                    {isTimerRunning ? (
+                      <>
+                        <Pause className="h-3 w-3" />
+                        <span>{formatTimerClock(elapsedSec)}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3 w-3" />
+                        <span>{language === 'vi' ? 'Bắt đầu' : 'Start'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* 6 Botanical Bloom Slots */}
+                <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                  {Array.from({ length: 6 }, (_, i) => {
+                    const unlocked = i < flowersEarned;
+                    const color = bloomColors[i % bloomColors.length];
+                    return (
+                      <div
+                        key={i}
+                        style={{
+                          backgroundColor: unlocked ? palette.bgTintA : palette.bgCanvas,
+                          borderColor: unlocked ? color : palette.border,
+                        }}
+                        className="flex h-10 w-10 items-center justify-center rounded-full border transition-all"
+                        title={
+                          unlocked
+                            ? `${language === 'vi' ? 'Hoa' : 'Bloom'} ${i + 1}`
+                            : `${(i + 1) * 5} ${t.progress.stats.goalDays.toLowerCase()}`
+                        }
+                      >
+                        {unlocked ? (
+                          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+                            {[0, 72, 144, 216, 288].map((deg) => (
+                              <ellipse
+                                key={deg}
+                                cx="12"
+                                cy="7.2"
+                                rx="3"
+                                ry="4.4"
+                                fill={color}
+                                opacity="0.88"
+                                transform={`rotate(${deg} 12 12)`}
+                              />
+                            ))}
+                            <circle cx="12" cy="12" r="2.6" fill={palette.bgSurface} />
+                          </svg>
+                        ) : (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: palette.inkMuted, opacity: 0.45 }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div
+                  className="pt-2 border-t flex items-center justify-between gap-2 text-[10px]"
+                  style={{ borderColor: palette.border, color: palette.inkMuted }}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>{language === 'vi' ? 'Tiến độ hoa kế:' : 'Next bloom:'}</span>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: 5 }, (_, idx) => (
+                        <span
+                          key={idx}
+                          className="h-2 w-2 rounded-full"
+                          style={{
+                            backgroundColor:
+                              idx < progressTowardNext ? palette.accent : palette.bgSoft,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <span className="font-mono tabular-nums shrink-0" style={{ color: palette.inkPrimary }}>
+                    {monthHealth.monthGoalDays} {t.progress.stats.goalDays.toLowerCase()} ·{' '}
+                    {safeLoadGoal}/{safePracticeGoal}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 

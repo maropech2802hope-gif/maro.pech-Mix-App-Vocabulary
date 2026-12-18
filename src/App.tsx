@@ -345,6 +345,28 @@ export default function App() {
     );
   };
 
+  const handleAddStudyMinutes = (minutesToAdd: number) => {
+    if (minutesToAdd <= 0) return;
+    const todayKey = getTodayDateKey();
+    setPracticeLog((prev) => {
+      const curr = prev[todayKey] ?? {
+        practiced: 0,
+        again: 0,
+        hard: 0,
+        good: 0,
+        easy: 0,
+        studyMinutes: 0,
+      };
+      return {
+        ...prev,
+        [todayKey]: {
+          ...curr,
+          studyMinutes: (curr.studyMinutes ?? 0) + minutesToAdd,
+        },
+      };
+    });
+  };
+
   const handleMarkAllSyncedSheet = () => {
     setChunks((prev) => prev.map((c) => ({ ...c, syncedToSheet: true })));
   };
@@ -808,6 +830,7 @@ export default function App() {
             dailyLoadGoal={settings.dailyGoal}
             dailyPracticeGoal={settings.dailyPracticeGoal ?? 10}
             practiceLog={practiceLog}
+            onAddStudyMinutes={handleAddStudyMinutes}
           />
         )}
 

@@ -477,170 +477,167 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
 
-      {/* Global English Voice Preferences */}
-      <div
-        className="space-y-2.5 border-t pt-3"
-        style={{ borderColor: palette.border }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
-            {t.settings.voiceSectionLabel}
-          </span>
-          <button
-            type="button"
-            onClick={() => speakText(t.settings.voiceTestPhrase, settings)}
-            style={{
-              backgroundColor: palette.bgInput,
-              borderColor: palette.borderInput,
-              color: palette.inkPrimary,
-            }}
-            className="min-h-[28px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold hover:opacity-85 whitespace-nowrap cursor-pointer"
-          >
-            <Volume2 className="h-3 w-3" />
-            <span>{t.settings.voiceTestBtn}</span>
-          </button>
-        </div>
-
-        {/* Accent + Gender */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="space-y-1">
-            <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
-              {t.settings.voiceAccentLabel}
-            </div>
-            <div className="grid grid-cols-4 gap-1">
-              {(
-                [
-                  { id: 'auto', label: t.settings.voiceAccentAuto },
-                  { id: 'en-US', label: 'US' },
-                  { id: 'en-GB', label: 'UK' },
-                  { id: 'en-AU', label: 'AU' },
-                ] as { id: SpeechAccent; label: string }[]
-              ).map((opt) => {
-                const active = (settings.speechAccent ?? 'auto') === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateSettings({
-                        ...settings,
-                        speechAccent: opt.id,
-                        speechVoiceUri: '',
-                      })
-                    }
-                    style={{
-                      backgroundColor: active ? palette.accent : palette.bgInput,
-                      color: active ? palette.accentText : palette.inkPrimary,
-                      borderColor: active ? palette.accent : palette.borderInput,
-                    }}
-                    className="min-h-[32px] rounded-lg border px-1 text-[10px] font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
-              {t.settings.voiceGenderLabel}
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                [
-                  { id: 'auto', label: t.settings.voiceGenderAuto },
-                  { id: 'female', label: t.settings.voiceGenderFemale },
-                  { id: 'male', label: t.settings.voiceGenderMale },
-                ] as { id: VoiceGender; label: string }[]
-              ).map((opt) => {
-                const active = (settings.speechGender ?? 'auto') === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateSettings({
-                        ...settings,
-                        speechGender: opt.id,
-                        speechVoiceUri: '',
-                      })
-                    }
-                    style={{
-                      backgroundColor: active ? palette.accent : palette.bgInput,
-                      color: active ? palette.accentText : palette.inkPrimary,
-                      borderColor: active ? palette.accent : palette.borderInput,
-                    }}
-                    className="min-h-[32px] rounded-lg border px-1.5 text-[10px] font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Speed + Device Voice selector */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-          <div className="sm:col-span-5 space-y-1">
-            <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
-              {t.settings.voiceSpeedLabel}
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {[0.75, 0.9, 1.0].map((rate) => {
-                const currentRate = settings.speechRate ?? 0.95;
-                const active = Math.abs(currentRate - rate) < 0.06 || (rate === 0.9 && currentRate === 0.95);
-                return (
-                  <button
-                    key={rate}
-                    type="button"
-                    onClick={() => onUpdateSettings({ ...settings, speechRate: rate })}
-                    style={{
-                      backgroundColor: active ? palette.accent : palette.bgInput,
-                      color: active ? palette.accentText : palette.inkPrimary,
-                      borderColor: active ? palette.accent : palette.borderInput,
-                    }}
-                    className="min-h-[32px] rounded-lg border text-[10px] font-semibold tabular-nums cursor-pointer"
-                  >
-                    {rate}x
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="sm:col-span-7 space-y-1">
-            <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
-              {t.settings.voiceSystemLabel}
-            </div>
-            <select
-              value={settings.speechVoiceUri ?? ''}
-              onChange={(e) => onUpdateSettings({ ...settings, speechVoiceUri: e.target.value })}
-              style={{
-                backgroundColor: palette.bgInput,
-                borderColor: palette.borderInput,
-                color: palette.inkPrimary,
-              }}
-              className="w-full min-h-[32px] rounded-lg border px-2 text-[11px] focus:outline-none"
-            >
-              <option value="">{t.settings.voiceSystemAuto}</option>
-              {voices.map((v) => (
-                <option key={v.voiceURI} value={v.voiceURI}>
-                  {v.name} ({v.lang})
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
-
       {/* Multi-device PWA Install */}
       <div className="space-y-1.5">
         <div className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
           {t.settings.pwaLabel}
         </div>
         <PWAInstallButton compact language={settings.language} />
+      </div>
+    </div>
+  );
+
+  const voiceSection = (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
+          {t.settings.voiceSectionLabel}
+        </span>
+        <button
+          type="button"
+          onClick={() => speakText(t.settings.voiceTestPhrase, settings)}
+          style={{
+            backgroundColor: palette.bgInput,
+            borderColor: palette.borderInput,
+            color: palette.inkPrimary,
+          }}
+          className="min-h-[30px] inline-flex items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold hover:opacity-85 whitespace-nowrap cursor-pointer"
+        >
+          <Volume2 className="h-3.5 w-3.5" />
+          <span>{t.settings.voiceTestBtn}</span>
+        </button>
+      </div>
+
+      {/* Evenly distributed across full width on tablet/desktop */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+        <div className="sm:col-span-3 space-y-1">
+          <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
+            {t.settings.voiceAccentLabel}
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {(
+              [
+                { id: 'auto', label: t.settings.voiceAccentAuto },
+                { id: 'en-US', label: 'US' },
+                { id: 'en-GB', label: 'UK' },
+                { id: 'en-AU', label: 'AU' },
+              ] as { id: SpeechAccent; label: string }[]
+            ).map((opt) => {
+              const active = (settings.speechAccent ?? 'auto') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      ...settings,
+                      speechAccent: opt.id,
+                      speechVoiceUri: '',
+                    })
+                  }
+                  style={{
+                    backgroundColor: active ? palette.accent : palette.bgInput,
+                    color: active ? palette.accentText : palette.inkPrimary,
+                    borderColor: active ? palette.accent : palette.borderInput,
+                  }}
+                  className="min-h-[34px] rounded-lg border px-1 text-[10px] font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="sm:col-span-3 space-y-1">
+          <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
+            {t.settings.voiceGenderLabel}
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'auto', label: t.settings.voiceGenderAuto },
+                { id: 'female', label: t.settings.voiceGenderFemale },
+                { id: 'male', label: t.settings.voiceGenderMale },
+              ] as { id: VoiceGender; label: string }[]
+            ).map((opt) => {
+              const active = (settings.speechGender ?? 'auto') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      ...settings,
+                      speechGender: opt.id,
+                      speechVoiceUri: '',
+                    })
+                  }
+                  style={{
+                    backgroundColor: active ? palette.accent : palette.bgInput,
+                    color: active ? palette.accentText : palette.inkPrimary,
+                    borderColor: active ? palette.accent : palette.borderInput,
+                  }}
+                  className="min-h-[34px] rounded-lg border px-1.5 text-[10px] font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="sm:col-span-2 space-y-1">
+          <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
+            {t.settings.voiceSpeedLabel}
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {[0.75, 0.9, 1.0].map((rate) => {
+              const currentRate = settings.speechRate ?? 0.95;
+              const active =
+                Math.abs(currentRate - rate) < 0.06 ||
+                (rate === 0.9 && currentRate === 0.95);
+              return (
+                <button
+                  key={rate}
+                  type="button"
+                  onClick={() => onUpdateSettings({ ...settings, speechRate: rate })}
+                  style={{
+                    backgroundColor: active ? palette.accent : palette.bgInput,
+                    color: active ? palette.accentText : palette.inkPrimary,
+                    borderColor: active ? palette.accent : palette.borderInput,
+                  }}
+                  className="min-h-[34px] rounded-lg border text-[10px] font-semibold tabular-nums cursor-pointer"
+                >
+                  {rate}x
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="sm:col-span-4 space-y-1">
+          <div className="text-[10px] font-medium" style={{ color: palette.inkMuted }}>
+            {t.settings.voiceSystemLabel}
+          </div>
+          <select
+            value={settings.speechVoiceUri ?? ''}
+            onChange={(e) => onUpdateSettings({ ...settings, speechVoiceUri: e.target.value })}
+            style={{
+              backgroundColor: palette.bgInput,
+              borderColor: palette.borderInput,
+              color: palette.inkPrimary,
+            }}
+            className="w-full min-h-[34px] rounded-lg border px-2.5 text-[11px] focus:outline-none"
+          >
+            <option value="">{t.settings.voiceSystemAuto}</option>
+            {voices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
     </div>
   );
@@ -763,15 +760,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Mobile Content (1 section at a time) */}
-        <div className="sm:hidden">
-          {mobileSection === 'look' ? lookSection : displaySection}
+        <div className="sm:hidden space-y-4">
+          {mobileSection === 'look' ? (
+            lookSection
+          ) : (
+            <>
+              {displaySection}
+              <div className="border-t pt-3" style={{ borderColor: palette.border }}>
+                {voiceSection}
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Tablet & Laptop Content (2-column 1-screen bento grid) */}
-        <div className="hidden sm:grid sm:grid-cols-2 sm:gap-6">
-          <div>{lookSection}</div>
-          <div className="border-l pl-6" style={{ borderColor: palette.border }}>
-            {displaySection}
+        {/* Tablet & Laptop Content (balanced 2-column top + full-width Voice band) */}
+        <div className="hidden sm:block space-y-4">
+          <div className="grid grid-cols-2 gap-6 items-start">
+            <div>{lookSection}</div>
+            <div className="border-l pl-6" style={{ borderColor: palette.border }}>
+              {displaySection}
+            </div>
+          </div>
+          <div className="border-t pt-3.5" style={{ borderColor: palette.border }}>
+            {voiceSection}
           </div>
         </div>
 
