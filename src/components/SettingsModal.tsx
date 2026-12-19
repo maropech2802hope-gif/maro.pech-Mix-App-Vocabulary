@@ -122,14 +122,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     });
   };
 
-  const handleUploadBrandIcon = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    compressImageToDataUrl(file, 128, (dataUrl) => {
-      onUpdateSettings({ ...settings, customBrandIcon: dataUrl });
-    });
-  };
-
   const lookSection = (
     <div className="space-y-4">
       {/* Compact 2x2 Appearance Palette */}
@@ -282,59 +274,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         )}
       </div>
 
-      {/* Brand & Tab Icon (maro.pech header + browser favicon) */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
-            {t.settings.brandIconLabel}
-          </span>
-          {settings.customBrandIcon && (
-            <button
-              type="button"
-              onClick={() => onUpdateSettings({ ...settings, customBrandIcon: '' })}
-              className="text-[11px] font-medium underline cursor-pointer"
-              style={{ color: palette.accent }}
-            >
-              {t.settings.clearIcon}
-            </button>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <img
-            src={settings.customBrandIcon || '/icon.svg'}
-            alt="maro.pech"
-            referrerPolicy="no-referrer"
-            className="h-8 w-8 rounded-lg border object-cover shrink-0"
-            style={{ borderColor: palette.borderInput }}
-          />
-          <label
-            style={{
-              backgroundColor: palette.bgInput,
-              borderColor: palette.borderInput,
-              color: palette.inkPrimary,
-            }}
-            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium cursor-pointer shrink-0 hover:opacity-85"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            <span>{t.settings.uploadIcon}</span>
-            <input type="file" accept="image/*" onChange={handleUploadBrandIcon} className="hidden" />
-          </label>
-          <input
-            type="url"
-            value={
-              settings.customBrandIcon?.startsWith('data:') ? '' : settings.customBrandIcon ?? ''
-            }
-            onChange={(e) => onUpdateSettings({ ...settings, customBrandIcon: e.target.value })}
-            placeholder={t.settings.iconUrlPlaceholder}
-            style={{
-              backgroundColor: palette.bgInput,
-              borderColor: palette.borderInput,
-              color: palette.inkPrimary,
-            }}
-            className="w-full min-h-[36px] rounded-xl border px-3 text-xs focus:outline-none"
-          />
-        </div>
-      </div>
     </div>
   );
 

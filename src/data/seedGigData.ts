@@ -194,7 +194,6 @@ export const INITIAL_SETTINGS: AppSettings = {
   customBgUrl: '',
   customBgMode: 'frosted',
   customBgTextTone: 'auto',
-  customBrandIcon: '',
   speechAccent: 'auto',
   speechGender: 'auto',
   speechVoiceUri: '',

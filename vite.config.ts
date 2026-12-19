@@ -15,10 +15,10 @@ export default defineConfig(() => {
         includeAssets: ['apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'LexiBridge — Sheet, Notion & Anki Widget',
-          short_name: 'LexiBridge',
+          name: 'maro.pech — Cầu nối Sheet, Notion & Anki',
+          short_name: 'maro.pech',
           description:
-            'Cầu nối gọn nhẹ giữa Google Sheet, Notion và Anki (gõ từ & trắc nghiệm theo ngữ cảnh).',
+            'Không gian học từ vựng theo chunking và ngữ cảnh của maro.pech — cầu nối gọn nhẹ giữa Google Sheet, Notion và Anki.',
           theme_color: '#FAF7F0',
           background_color: '#FAF7F0',
           display: 'standalone',
