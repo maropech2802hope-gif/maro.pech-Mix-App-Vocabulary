@@ -685,7 +685,7 @@ export default function App() {
         backgroundPosition: 'center',
         backgroundAttachment: 'fixed',
       }}
-      className="min-h-screen pb-24 md:pb-10 transition-colors relative"
+      className="min-h-screen overflow-x-hidden pb-24 md:pb-10 transition-colors relative"
     >
       {hasCustomBg && settings.customBgMode === 'frosted' && (
         <div

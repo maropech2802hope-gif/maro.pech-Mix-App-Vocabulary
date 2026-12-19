@@ -5,7 +5,7 @@ import {
   FolderPlus,
   LayoutGrid,
   List,
-  Play,
+  PenLine,
   Search,
   Trash2,
   Upload,
@@ -393,7 +393,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <select
                 value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value as 'all' | StudyPass)}
@@ -403,7 +403,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                   borderColor: palette.borderInput,
                   color: palette.inkPrimary,
                 }}
-                className="min-h-[38px] rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
+                className="min-h-[38px] max-w-full rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
               >
                 <option value="all">{t.practice.allStages}</option>
                 <option value="pass1">Stage 1</option>
@@ -423,7 +423,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                   borderColor: palette.borderInput,
                   color: palette.inkPrimary,
                 }}
-                className="min-h-[38px] rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
+                className="min-h-[38px] max-w-full rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
               >
                 <option value="all">{t.foldersPage.statusAll}</option>
                 <option value="unpracticed">{t.foldersPage.statusUnpracticed}</option>
@@ -440,7 +440,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                   borderColor: palette.borderInput,
                   color: palette.inkPrimary,
                 }}
-                className="min-h-[38px] rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
+                className="min-h-[38px] max-w-full rounded-xl border px-2.5 text-xs font-medium focus:outline-none"
               >
                 <option value="newest">
                   {t.shelf.sortLabel}: {t.shelf.sorts.newest}
@@ -463,7 +463,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
               {t.foldersPage.emptyFolder}
             </div>
           ) : viewMode === 'cards' ? (
-            /* Card Style inspired by Reference Image 1 (clean horizontal/grid cards with right action square) */
+            /* Full-width balanced card layout (clean header + full-width body + compact footer bar) */
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
               {folderChunks.map((item, idx) => {
                 const tileColor = palette.spineColors[idx % palette.spineColors.length];
@@ -471,26 +471,43 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                   <div
                     key={item.id}
                     style={{ backgroundColor: palette.bgCanvas, borderColor: palette.border }}
-                    className="flex items-stretch justify-between gap-4 rounded-2xl border p-4"
+                    className="flex flex-col justify-between gap-3 rounded-2xl border p-4"
                   >
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="text-[11px]" style={{ color: palette.inkMuted }}>
-                        <span>{item.pass === 'pass1' ? 'Stage 1' : 'Stage 2'}</span>
-                        <span className="mx-1.5" aria-hidden="true">·</span>
-                        <span>{item.sourceLabel}</span>
-                        {item.needsNotion && (
-                          <>
-                            <span className="mx-1.5" aria-hidden="true">·</span>
-                            <span style={{ color: palette.accent }} className="font-semibold">
-                              {item.exportedToNotion
-                                ? t.foldersPage.notionDoneLabel
-                                : t.foldersPage.notionFlagLabel}
-                            </span>
-                          </>
-                        )}
+                    <div className="space-y-2 min-w-0">
+                      {/* Header: Metadata + compact Practice action */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 text-[11px] leading-snug" style={{ color: palette.inkMuted }}>
+                          <span>{item.pass === 'pass1' ? 'Stage 1' : 'Stage 2'}</span>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span>{item.sourceLabel}</span>
+                          {item.needsNotion && (
+                            <>
+                              <span className="mx-1.5" aria-hidden="true">·</span>
+                              <span style={{ color: palette.accent }} className="font-semibold">
+                                {item.exportedToNotion
+                                  ? t.foldersPage.notionDoneLabel
+                                  : t.foldersPage.notionFlagLabel}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onPracticeChunk(item.id)}
+                          style={{ backgroundColor: tileColor }}
+                          aria-label={`${t.widget.practiceNow}: ${item.chunk}`}
+                          className="min-h-[30px] inline-flex items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold text-white hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <PenLine className="h-3 w-3" />
+                          <span>{t.widget.practiceNow}</span>
+                        </button>
                       </div>
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="font-editorial text-lg font-semibold">{item.chunk}</span>
+
+                      {/* Full-width Word + IPA + POS */}
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                        <span className="font-editorial text-xl font-semibold leading-snug break-words">
+                          {item.chunk}
+                        </span>
                         {(item.ipa || item.posCefr) && (
                           <span className="text-[11px]" style={{ color: palette.inkMuted }}>
                             {item.ipa && <span className="font-mono">{item.ipa}</span>}
@@ -499,23 +516,27 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-xs leading-relaxed" style={{ color: palette.inkPrimary }}>
+
+                      {/* Full-width Sentence */}
+                      <div className="text-xs sm:text-[13px] leading-relaxed" style={{ color: palette.inkPrimary }}>
                         {item.contextBefore}
                         <strong className="underline underline-offset-2">{item.chunk}</strong>
                         {item.contextAfter}
                       </div>
-                      <div className="space-y-0.5 text-xs">
-                        <div className="font-medium" style={{ color: palette.inkPrimary }}>
+
+                      {/* Full-width Definitions */}
+                      <div className="space-y-1 text-xs">
+                        <div className="font-semibold leading-snug" style={{ color: palette.inkPrimary }}>
                           {item.meaning}
                         </div>
                         {item.shortMeaningEn && (
-                          <div className="text-[11px]" style={{ color: palette.inkMuted }}>
+                          <div className="text-[11px] leading-relaxed" style={{ color: palette.inkMuted }}>
                             <span className="font-medium">{t.foldersPage.shortMeaningEnLabel}</span>{' '}
                             {item.shortMeaningEn}
                           </div>
                         )}
                         {item.fullDefEn && item.fullDefEn !== item.shortMeaningEn && (
-                          <div className="text-[11px] opacity-85" style={{ color: palette.inkMuted }}>
+                          <div className="text-[11px] leading-relaxed opacity-85" style={{ color: palette.inkMuted }}>
                             <span className="font-medium">{t.foldersPage.fullDefEnLabel}</span>{' '}
                             {item.fullDefEn}
                           </div>
@@ -523,25 +544,20 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-col justify-between items-end shrink-0 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onPracticeChunk(item.id)}
-                        style={{ backgroundColor: tileColor }}
-                        aria-label={item.chunk}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl text-white hover:opacity-90 cursor-pointer"
-                      >
-                        <Play className="h-4 w-4 fill-current" />
-                      </button>
-                      <div className="flex flex-wrap items-center justify-end gap-1">
+                    {/* Footer: Audio buttons + Trash */}
+                    <div
+                      className="flex items-center justify-between gap-2 border-t pt-2.5"
+                      style={{ borderColor: palette.border }}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => speakPhrase(item.chunk)}
                           aria-label={t.widget.listenWord}
                           style={{ borderColor: palette.border, color: palette.inkPrimary }}
-                          className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border px-2 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                         >
-                          <Volume2 className="h-3 w-3" />
+                          <Volume2 className="h-3.5 w-3.5" />
                           <span>{t.widget.listenWord}</span>
                         </button>
                         {hasDistinctSentence(item) && (
@@ -550,21 +566,21 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                             onClick={() => speakPhrase(getFullSentence(item))}
                             aria-label={t.widget.listenSentence}
                             style={{ borderColor: palette.border, color: palette.inkPrimary }}
-                            className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border px-2 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                            className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                           >
-                            <Volume2 className="h-3 w-3" />
+                            <Volume2 className="h-3.5 w-3.5" />
                             <span>{t.widget.listenSentence}</span>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => onDeleteChunk(item.id)}
-                          aria-label={`Delete ${item.chunk}`}
-                          className="p-1.5 rounded-lg text-stone-400 hover:text-rose-700 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteChunk(item.id)}
+                        aria-label={`Delete ${item.chunk}`}
+                        className="p-1.5 rounded-lg text-stone-400 hover:text-rose-700 shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
                 );
@@ -645,9 +661,10 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                       type="button"
                       onClick={() => onPracticeChunk(item.id)}
                       style={{ backgroundColor: palette.accent, color: palette.accentText }}
-                      className="min-h-[34px] rounded-lg px-3 text-xs font-medium whitespace-nowrap cursor-pointer"
+                      className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap cursor-pointer"
                     >
-                      {t.widget.practiceNow}
+                      <PenLine className="h-3.5 w-3.5" />
+                      <span>{t.widget.practiceNow}</span>
                     </button>
                     <button
                       type="button"

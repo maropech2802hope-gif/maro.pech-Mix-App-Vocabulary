@@ -315,14 +315,14 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2.5 pt-0.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-1 sm:min-w-0 sm:items-center">
             <select
               value={passInput}
               onChange={(e) => setPassInput(e.target.value as StudyPass)}
               aria-label="Stage"
               style={inputStyle}
-              className="min-h-[40px] rounded-xl border px-3 text-xs font-medium focus:outline-none"
+              className="w-full sm:w-auto sm:shrink-0 min-h-[40px] rounded-xl border px-3 text-xs font-medium focus:outline-none"
             >
               <option value="pass1">{t.capture.stage1}</option>
               <option value="pass2">{t.capture.stage2}</option>
@@ -333,7 +333,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
               onChange={(e) => setSelectedFolderValue(e.target.value)}
               aria-label="Folder"
               style={inputStyle}
-              className="min-h-[40px] rounded-xl border px-3 text-xs font-medium focus:outline-none"
+              className="w-full max-w-full min-w-0 sm:max-w-[280px] sm:flex-1 min-h-[40px] rounded-xl border px-3 text-xs font-medium truncate focus:outline-none"
             >
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -352,7 +352,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                 required
                 autoFocus
                 style={inputStyle}
-                className="min-h-[40px] rounded-xl border px-3 text-xs focus:outline-none"
+                className="w-full min-w-0 sm:w-auto min-h-[40px] rounded-xl border px-3 text-xs focus:outline-none"
               />
             )}
           </div>
@@ -360,7 +360,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
           <button
             type="submit"
             style={{ backgroundColor: palette.accent, color: palette.accentText }}
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-5 text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-5 text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
           >
             {justSaved ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             {justSaved ? t.capture.saved : t.capture.save}
@@ -659,20 +659,22 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
             {activeChunk && (
               <>
                 <div className="space-y-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs" style={{ color: palette.inkMuted }}>
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 text-xs leading-snug" style={{ color: palette.inkMuted }}>
                         <span>{activeChunk.topic}</span>
                         <span className="mx-1.5" aria-hidden="true">
                           ·
                         </span>
-                        <span>{activeChunk.pass === 'pass1' ? 'Stage 1' : 'Stage 2'}</span>
+                        <span className="whitespace-nowrap">
+                          {activeChunk.pass === 'pass1' ? 'Stage 1' : 'Stage 2'}
+                        </span>
                         {activeChunk.needsNotion && (
                           <>
                             <span className="mx-1.5" aria-hidden="true">
                               ·
                             </span>
-                            <span style={{ color: palette.accent }} className="font-semibold">
+                            <span style={{ color: palette.accent }} className="font-semibold whitespace-nowrap">
                               {activeChunk.exportedToNotion
                                 ? t.foldersPage.notionDoneLabel
                                 : t.foldersPage.notionFlagLabel}
@@ -680,18 +682,31 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                           </>
                         )}
                       </div>
-                      <h3 className="mt-1.5 font-editorial text-3xl sm:text-4xl font-semibold leading-tight break-words">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteChunk(activeChunk.id)}
+                        aria-label={activeChunk.chunk}
+                        style={{ color: palette.inkMuted }}
+                        className="h-8 w-8 shrink-0 flex items-center justify-center rounded-xl hover:opacity-80 cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div className="min-w-0">
+                      <h3 className="font-editorial text-3xl sm:text-4xl font-semibold leading-tight break-words">
                         “{activeChunk.chunk}”
                       </h3>
                       {(activeChunk.ipa || activeChunk.posCefr) && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm" style={{ color: palette.inkMuted }}>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs sm:text-sm" style={{ color: palette.inkMuted }}>
                           {activeChunk.ipa && <span className="font-mono">{activeChunk.ipa}</span>}
                           {activeChunk.ipa && activeChunk.posCefr && <span aria-hidden="true">·</span>}
                           {activeChunk.posCefr && <span className="font-medium">{activeChunk.posCefr}</span>}
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => speakPhrase(activeChunk.chunk)}
@@ -700,7 +715,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                           borderColor: palette.borderInput,
                           color: palette.inkPrimary,
                         }}
-                        className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                        className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                       >
                         <Volume2 className="h-3.5 w-3.5" />
                         <span>{t.widget.listenWord}</span>
@@ -714,21 +729,12 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                             borderColor: palette.borderInput,
                             color: palette.inkPrimary,
                           }}
-                          className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                          className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                         >
                           <Volume2 className="h-3.5 w-3.5" />
                           <span>{t.widget.listenSentence}</span>
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => onDeleteChunk(activeChunk.id)}
-                        aria-label={activeChunk.chunk}
-                        style={{ color: palette.inkMuted }}
-                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl hover:opacity-80 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
                     </div>
                   </div>
 
@@ -800,7 +806,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
             )}
           </div>
 
-          {/* Clean Single Daily Chunk Card */}
+          {/* Clean Single Daily Chunk Card — 3 Focused Rows */}
           {dailyFocusChunk && (
             <div
               style={{
@@ -808,51 +814,61 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                 borderColor: palette.border,
                 color: palette.inkPrimary,
               }}
-              className="rounded-2xl border p-5 flex items-center justify-between gap-4 backdrop-blur-md"
+              className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3 backdrop-blur-md"
             >
-              <div className="min-w-0 space-y-1">
-                <div className="text-[11px]" style={{ color: palette.inkMuted }}>
-                  {t.widget.dailyFocusLabel} · {dailyFocusChunk.topic}
-                </div>
-                <div className="font-editorial text-xl font-semibold truncate">
+              {/* Row 1: 1-line Novel / Topic label */}
+              <div
+                className="text-[11px] truncate"
+                style={{ color: palette.inkMuted }}
+                title={`${t.widget.dailyFocusLabel} · ${dailyFocusChunk.topic}`}
+              >
+                {t.widget.dailyFocusLabel} · {dailyFocusChunk.topic}
+              </div>
+
+              {/* Row 2: Focused Chunk & Meaning */}
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-editorial text-2xl font-semibold leading-tight break-words">
                   {dailyFocusChunk.chunk}
                 </div>
-                <div className="text-xs truncate" style={{ color: palette.inkMuted }}>
+                <div className="text-sm leading-snug" style={{ color: palette.inkMuted }}>
                   {dailyFocusChunk.meaning}
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => speakPhrase(dailyFocusChunk.chunk)}
-                  aria-label={t.widget.listenWord}
-                  style={{
-                    backgroundColor: palette.bgSurface,
-                    borderColor: palette.border,
-                    color: palette.inkPrimary,
-                  }}
-                  className="h-9 inline-flex items-center gap-1 px-2.5 rounded-xl border text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
-                >
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>{t.widget.listenWord}</span>
-                </button>
-                {hasDistinctSentence(dailyFocusChunk) && (
+              {/* Row 3: Audio + Load next */}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => speakPhrase(getFullSentence(dailyFocusChunk))}
-                    aria-label={t.widget.listenSentence}
+                    onClick={() => speakPhrase(dailyFocusChunk.chunk)}
+                    aria-label={t.widget.listenWord}
                     style={{
                       backgroundColor: palette.bgSurface,
                       borderColor: palette.border,
                       color: palette.inkPrimary,
                     }}
-                    className="h-9 inline-flex items-center gap-1 px-2.5 rounded-xl border text-[11px] font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                    className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
-                    <span>{t.widget.listenSentence}</span>
+                    <span>{t.widget.listenWord}</span>
                   </button>
-                )}
+                  {hasDistinctSentence(dailyFocusChunk) && (
+                    <button
+                      type="button"
+                      onClick={() => speakPhrase(getFullSentence(dailyFocusChunk))}
+                      aria-label={t.widget.listenSentence}
+                      style={{
+                        backgroundColor: palette.bgSurface,
+                        borderColor: palette.border,
+                        color: palette.inkPrimary,
+                      }}
+                      className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-medium hover:opacity-80 whitespace-nowrap cursor-pointer"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span>{t.widget.listenSentence}</span>
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setDailyIndex((i) => i + 1)}
@@ -862,7 +878,7 @@ export const WordShelfView: React.FC<WordShelfViewProps> = ({
                     borderColor: palette.border,
                     color: palette.inkPrimary,
                   }}
-                  className="h-9 w-9 flex items-center justify-center rounded-xl border hover:opacity-80 cursor-pointer"
+                  className="h-9 w-9 shrink-0 flex items-center justify-center rounded-xl border hover:opacity-80 cursor-pointer"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                 </button>

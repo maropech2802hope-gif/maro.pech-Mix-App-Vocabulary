@@ -767,7 +767,7 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
               ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5">
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
               {calendarCells.map((cell, idx) => {
                 const m = cell.dateKey ? metricsByDate[cell.dateKey] : undefined;
                 const isActive = Boolean(cell.dateKey && selectedDate === cell.dateKey);
@@ -802,15 +802,15 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
                         ? palette.border
                         : 'transparent',
                     }}
-                    className={`min-h-[72px] sm:min-h-[80px] rounded-xl border p-1.5 sm:p-2 text-left flex flex-col justify-between transition-all ${
+                    className={`min-h-[54px] sm:min-h-[78px] rounded-lg sm:rounded-xl border p-1 sm:p-2 text-left flex flex-col justify-between transition-all ${
                       cell.day ? 'cursor-pointer hover:opacity-90' : 'cursor-default opacity-35'
                     } ${isActive ? 'ring-1 ring-offset-1' : ''}`}
                   >
                     {cell.day && (
                       <>
-                        <div className="flex items-center justify-between gap-1 w-full">
+                        <div className="flex items-center justify-between gap-0.5 w-full">
                           <span
-                            className={`font-mono text-[11px] tabular-nums ${
+                            className={`font-mono text-[10px] sm:text-[11px] leading-none tabular-nums ${
                               isToday
                                 ? 'font-bold underline underline-offset-2'
                                 : m && (m.loaded > 0 || m.practiced > 0)
@@ -831,9 +831,9 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
                             <span
                               title={t.progress.goalMetBadge}
                               style={{ color: palette.accent }}
-                              className="inline-flex items-center text-[10px] font-bold"
+                              className="inline-flex items-center shrink-0"
                             >
-                              <Check className="h-3 w-3" />
+                              <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
                             </span>
                           )}
                         </div>
@@ -841,24 +841,40 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
                         {/* Objective counts + 2-criteria progress bars */}
                         <div className="space-y-1 w-full">
                           {m && (m.loaded > 0 || m.practiced > 0) ? (
-                            <div
-                              className="text-[10px] leading-tight font-mono tabular-nums truncate"
-                              style={{ color: palette.inkMuted }}
-                            >
-                              {m.loaded > 0 && (
-                                <span style={{ color: palette.inkPrimary }}>
-                                  {m.loaded} {t.progress.loadedUnit}
-                                </span>
-                              )}
-                              {m.loaded > 0 && m.practiced > 0 && <span> · </span>}
-                              {m.practiced > 0 && (
-                                <span>
-                                  {m.practiced} {t.progress.practicedUnit}
-                                </span>
-                              )}
-                            </div>
+                            <>
+                              {/* Compact untruncated numbers on mobile */}
+                              <div
+                                className="sm:hidden text-[9px] leading-none font-mono font-medium tabular-nums flex items-center gap-0.5"
+                                style={{ color: palette.inkMuted }}
+                              >
+                                {m.loaded > 0 && (
+                                  <span style={{ color: loadColor }}>{m.loaded}</span>
+                                )}
+                                {m.loaded > 0 && m.practiced > 0 && <span className="opacity-50">·</span>}
+                                {m.practiced > 0 && (
+                                  <span style={{ color: practiceColor }}>{m.practiced}</span>
+                                )}
+                              </div>
+                              {/* Full labels on tablet/desktop */}
+                              <div
+                                className="hidden sm:block text-[10px] leading-tight font-mono tabular-nums truncate"
+                                style={{ color: palette.inkMuted }}
+                              >
+                                {m.loaded > 0 && (
+                                  <span style={{ color: palette.inkPrimary }}>
+                                    {m.loaded} {t.progress.loadedUnit}
+                                  </span>
+                                )}
+                                {m.loaded > 0 && m.practiced > 0 && <span> · </span>}
+                                {m.practiced > 0 && (
+                                  <span>
+                                    {m.practiced} {t.progress.practicedUnit}
+                                  </span>
+                                )}
+                              </div>
+                            </>
                           ) : (
-                            <div className="h-3" />
+                            <div className="h-2 sm:h-3" />
                           )}
 
                           {/* Two deterministic bars: Top = Load vs Goal, Bottom = Practice vs Goal */}
@@ -894,39 +910,43 @@ export const ProgressCalendarView: React.FC<ProgressCalendarViewProps> = ({
               })}
             </div>
 
-            {/* Clear Rule Legend */}
+            {/* Compact 2-Row Rule Legend */}
             <div
-              className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t text-[11px]"
+              className="flex flex-col gap-1.5 pt-2.5 border-t text-[10px] sm:text-[11px] sm:flex-row sm:items-center sm:justify-between"
               style={{ borderColor: palette.border, color: palette.inkMuted }}
             >
-              <div className="flex flex-wrap items-center gap-4">
-                <span className="inline-flex items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2 sm:justify-start sm:flex-wrap sm:gap-4">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <span
-                    className="h-2.5 w-2.5 rounded-sm border"
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm border"
                     style={{ backgroundColor: palette.bgTintA, borderColor: palette.border }}
                   />
-                  <span>{t.progress.legendLoad}</span>
+                  <span className="sm:hidden">{language === 'vi' ? 'Nạp mới' : 'Load'}</span>
+                  <span className="hidden sm:inline">{t.progress.legendLoad}</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <span
-                    className="h-2.5 w-2.5 rounded-sm border"
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm border"
                     style={{ backgroundColor: palette.bgTintB, borderColor: palette.border }}
                   />
-                  <span>{t.progress.legendPractice}</span>
+                  <span className="sm:hidden">{language === 'vi' ? 'Ôn tập' : 'Practice'}</span>
+                  <span className="hidden sm:inline">{t.progress.legendPractice}</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <span
-                    className="h-2.5 w-2.5 rounded-sm border"
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm border"
                     style={{ backgroundColor: palette.bgTintC, borderColor: palette.border }}
                   />
-                  <span>{t.progress.legendBoth}</span>
+                  <span className="sm:hidden">{language === 'vi' ? 'Cả hai' : 'Both'}</span>
+                  <span className="hidden sm:inline">{t.progress.legendBoth}</span>
                 </span>
-                <span className="inline-flex items-center gap-1">
-                  <Check className="h-3 w-3" style={{ color: palette.accent }} />
-                  <span>{t.progress.legendGoalMet}</span>
+                <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                  <Check className="h-3 w-3 shrink-0" style={{ color: palette.accent }} />
+                  <span className="sm:hidden">{language === 'vi' ? 'Đạt MT' : 'Goal'}</span>
+                  <span className="hidden sm:inline">{t.progress.legendGoalMet}</span>
                 </span>
               </div>
-              <span className="font-mono tabular-nums">
+              <span className="font-mono text-[10px] sm:text-[11px] tabular-nums whitespace-nowrap">
                 {monthHealth.monthLoaded} {t.progress.loadedUnit} · {monthHealth.monthPracticed}{' '}
                 {t.progress.practicedUnit} · {monthHealth.monthGoalDays} {t.progress.stats.goalDays.toLowerCase()}
               </span>
