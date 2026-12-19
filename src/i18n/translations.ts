@@ -314,7 +314,6 @@ export const TRANSLATIONS: Record<
       voiceSpeedLabel: string;
       voiceTestBtn: string;
       voiceTestPhrase: string;
-      pwaLabel: string;
       close: string;
     };
     footer: {
@@ -655,7 +654,6 @@ export const TRANSLATIONS: Record<
       voiceSpeedLabel: 'Tốc độ',
       voiceTestBtn: 'Nghe thử',
       voiceTestPhrase: 'Learn right, learn enough, and use English naturally.',
-      pwaLabel: 'App đa thiết bị',
       close: 'Xong',
     },
     footer: {
@@ -995,7 +993,6 @@ export const TRANSLATIONS: Record<
       voiceSpeedLabel: 'Speed',
       voiceTestBtn: 'Test',
       voiceTestPhrase: 'Learn right, learn enough, and use English naturally.',
-      pwaLabel: 'Multi-Device App',
       close: 'Done',
     },
     footer: {

@@ -22,7 +22,6 @@ import {
   VoiceGender,
 } from '../types/vocab';
 import { getEnglishVoices, speakText, subscribeVoicesChanged } from '../utils/speech';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -414,14 +413,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Multi-device PWA Install */}
-      <div className="space-y-1.5">
-        <div className="text-[11px] font-semibold" style={{ color: palette.inkMuted }}>
-          {t.settings.pwaLabel}
-        </div>
-        <PWAInstallButton compact language={settings.language} />
       </div>
     </div>
   );
