@@ -70,29 +70,34 @@ const APPS_SCRIPT_SNIPPET = `var HEADERS = [
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu("✨ maro.pech")
-    .addItem("🔍 Tự điền nhanh 25 dòng trống", "menuEnrich25")
+    .addItem("🔍 Tự điền nhanh 25 dòng trống (theo ngữ cảnh)", "menuEnrich25")
     .addItem("⚡ Tự điền 60 dòng trống tiếp theo", "menuEnrich60")
+    .addItem("🎯 Phân tích lại dòng đang bôi đen (theo ngữ cảnh)", "menuReEnrichSelection")
+    .addItem("🧠 Phân tích lại cụm 2+ từ (25 dòng / lần)", "menuReEnrichPhrases")
     .addItem("🚀 Tự động chạy ngầm đến hết 100%", "menuStartAutoLoop")
     .addItem("⏹️ Dừng chạy ngầm", "menuStopAutoLoop")
     .addItem("🔄 Tạo / kiểm tra 17 cột chuẩn", "setupSheet")
     .addToUi();
 }
 
-function menuEnrich25() { runEnrichToast(25); }
-function menuEnrich60() { runEnrichToast(60); }
+function menuEnrich25() { runEnrichToast(25, {}); }
+function menuEnrich60() { runEnrichToast(60, {}); }
+function menuReEnrichSelection() { runEnrichToast(30, { selectedOnly: true, force: true }); }
+function menuReEnrichPhrases() { runEnrichToast(25, { multiWordOnly: true, force: true }); }
 
-function runEnrichToast(limit) {
-  var res = enrichSheetRows(limit);
+function runEnrichToast(limit, options) {
+  var res = enrichSheetRows(limit, options || {});
+  var modeLabel = res.usedGemini ? "AI ngữ cảnh (Gemini)" : "Wiktionary + dịch theo ngữ cảnh";
   SpreadsheetApp.getActiveSpreadsheet().toast(
-    "Đã điền " + res.enriched + " dòng (còn " + res.remaining + " dòng chưa điền).",
+    "Đã cập nhật " + res.enriched + " dòng bằng " + modeLabel + " (còn " + res.remaining + " dòng).",
     "maro.pech",
-    6
+    7
   );
 }
 
 function menuStartAutoLoop() {
   menuStopAutoLoop(true);
-  var res = enrichSheetRows(60);
+  var res = enrichSheetRows(60, {});
   if (res.remaining > 0) {
     ScriptApp.newTrigger("autoEnrichStep").timeBased().everyMinutes(1).create();
     SpreadsheetApp.getActiveSpreadsheet().toast(
@@ -106,7 +111,7 @@ function menuStartAutoLoop() {
 }
 
 function autoEnrichStep() {
-  var res = enrichSheetRows(60);
+  var res = enrichSheetRows(60, {});
   if (res.remaining <= 0) {
     menuStopAutoLoop(true);
   }
@@ -276,64 +281,240 @@ function candidateStems(word) {
   return uniq.slice(0, 3);
 }
 
-function fetchFreeDictInfo(chunk, sentence) {
+var PHRASAL_PARTICLES = [
+  "on", "onto", "off", "up", "out", "down", "in", "into", "over",
+  "through", "with", "for", "from", "to", "away", "back", "after",
+  "against", "across", "around", "about", "by", "at"
+];
+
+function stripHtmlTags(s) {
+  return String(s || "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
+}
+
+function expandChunkInSentence(chunk, sentence) {
   var clean = String(chunk || "").replace(/[“”".,!?;:()]+/g, "").trim();
-  var words = clean.split(/\\s+/);
-  var firstWord = (words[0] || "").toLowerCase();
+  var sent = String(sentence || "").trim();
+  if (!clean || !sent) return clean;
+  var esc = clean.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
+  var re = new RegExp("\\\\b" + esc + "\\\\s+([a-zA-Z]+)\\\\b", "i");
+  var m = sent.match(re);
+  if (m && m[1]) {
+    var nextWord = m[1].toLowerCase();
+    if (PHRASAL_PARTICLES.indexOf(nextWord) !== -1) {
+      return clean + " " + nextWord;
+    }
+  }
+  return clean;
+}
+
+function isLikelyPhrasalVerb(phrase) {
+  var parts = String(phrase || "").trim().toLowerCase().split(/\\s+/);
+  if (parts.length < 2 || parts.length > 4) return false;
+  return PHRASAL_PARTICLES.indexOf(parts[parts.length - 1]) !== -1;
+}
+
+function scoreDefinitionForContext(defText, exampleText, chunk, contextPattern, sentence) {
+  var hay = (String(defText || "") + " " + String(exampleText || "")).toLowerCase();
+  var sent = String(sentence || "").toLowerCase();
+  var ctxPat = String(contextPattern || "").toLowerCase();
+  var chunkLower = String(chunk || "").toLowerCase();
+  var score = 0;
+
+  // Strongly reward definitions whose wording/examples match the trailing preposition in context (e.g. "rub off on")
+  var extraParts = ctxPat.replace(chunkLower, "").trim().split(/\\s+/).filter(Boolean);
+  extraParts.forEach(function(p) {
+    var pre = new RegExp("\\\\b" + p + "\\\\b");
+    if (pre.test(hay)) score += 6;
+    if (new RegExp("\\\\b" + chunkLower.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&") + "\\\\s+" + p + "\\\\b").test(hay)) {
+      score += 8;
+    }
+  });
+
+  // Reward overlap with non-stopword context tokens
+  var stop = { the:1, a:1, an:1, and:1, or:1, to:1, of:1, in:1, on:1, at:1, for:1, is:1, are:1, was:1, were:1, be:1, been:1, it:1, he:1, she:1, they:1, we:1, you:1, me:1, him:1, her:1, them:1, this:1, that:1 };
+  sent.replace(/[^a-z\\s]/g, " ").split(/\\s+/).forEach(function(tok) {
+    if (tok.length >= 4 && !stop[tok] && chunkLower.indexOf(tok) === -1 && hay.indexOf(tok) !== -1) {
+      score += 2;
+    }
+  });
+
+  // When context uses a person pronoun after "on/with/to", prefer figurative/interpersonal senses
+  if (/\\b(on|with|to|from|for)\\s+(me|him|her|them|us|you|someone|somebody)\\b/i.test(sentence)) {
+    if (/(influence|trait|habit|quality|attitude|manner|person|someone|somebody|character|personality|transfer|pass|affect|contagious)/i.test(hay)) {
+      score += 7;
+    }
+    if (/(clean|erase|remove|friction|surface|stain|dirt|cloth)/i.test(hay)) {
+      score -= 4;
+    }
+  }
+  return score;
+}
+
+function fetchWiktionaryContextInfo(queries, chunk, contextPattern, sentence) {
+  var headers = { "User-Agent": "maro-pech-vocab-app/1.0 (Google Apps Script)" };
+  for (var q = 0; q < queries.length; q++) {
+    var slug = String(queries[q] || "").trim().replace(/\\s+/g, "_");
+    if (!slug) continue;
+    try {
+      var res = UrlFetchApp.fetch("https://en.wiktionary.org/api/rest_v1/page/definition/" + encodeURIComponent(slug), {
+        muteHttpExceptions: true,
+        headers: headers
+      });
+      if (res.getResponseCode() !== 200) continue;
+      var data = JSON.parse(res.getContentText() || "{}");
+      var enEntries = data && data.en;
+      if (!Array.isArray(enEntries) || !enEntries.length) continue;
+
+      var best = null;
+      for (var e = 0; e < enEntries.length; e++) {
+        var entry = enEntries[e];
+        var pos = String(entry.partOfSpeech || "");
+        var defs = entry.definitions || [];
+        for (var d = 0; d < defs.length; d++) {
+          var defObj = defs[d];
+          var defTxt = stripHtmlTags(defObj.definition || "");
+          if (!defTxt || defTxt.length < 6) continue;
+          var exTxt = "";
+          if (Array.isArray(defObj.examples) && defObj.examples.length) {
+            exTxt = stripHtmlTags(defObj.examples[0]);
+          } else if (Array.isArray(defObj.parsedExamples) && defObj.parsedExamples.length) {
+            exTxt = stripHtmlTags(defObj.parsedExamples[0].example || "");
+          }
+          var sc = scoreDefinitionForContext(defTxt, exTxt, chunk, contextPattern, sentence);
+          // Slight boost for matching the more specific expanded pattern (e.g. "rub off on")
+          if (slug.indexOf("_") !== -1) sc += 3;
+          if (!best || sc > best.score) {
+            best = { score: sc, pos: pos, fullDefEn: defTxt, queryUsed: queries[q] };
+          }
+        }
+      }
+      if (best) return best;
+    } catch (err) {}
+  }
+  return null;
+}
+
+function fetchFreeDictInfo(chunk, sentence, usageNote) {
+  var clean = String(chunk || "").replace(/[“”".,!?;:()]+/g, "").trim();
+  var contextPattern = expandChunkInSentence(clean, sentence);
+  var words = clean.split(/\\s+/).filter(Boolean);
+  var isMultiWord = words.length >= 2;
   var ipa = "";
   var posVi = "";
   var fullDefEn = "";
   var shortEn = "";
+  var matchedPattern = contextPattern !== clean ? contextPattern : clean;
+  var contextBlob = [sentence || "", usageNote || ""].join(" ");
+
+  // 1. For multi-word chunks/phrasal verbs, query Wiktionary FIRST with expanded pattern (e.g. "rub off on", then "rub off").
+  // NEVER drop trailing particles to look up only the first word (avoids turning "rub off" into "rub" = "chà xát").
+  var wikiQueries = [];
+  if (contextPattern.toLowerCase() !== clean.toLowerCase()) wikiQueries.push(contextPattern.toLowerCase());
+  wikiQueries.push(clean.toLowerCase());
+  if (!isMultiWord && words[0]) {
+    candidateStems(words[0]).forEach(function(st) {
+      if (wikiQueries.indexOf(st) === -1) wikiQueries.push(st);
+    });
+  }
+
+  var wikiMatch = fetchWiktionaryContextInfo(wikiQueries, clean, contextPattern, contextBlob);
+  if (wikiMatch) {
+    fullDefEn = wikiMatch.fullDefEn;
+    shortEn = simplifyDefA2B1(fullDefEn);
+    posVi = isLikelyPhrasalVerb(wikiMatch.queryUsed || clean)
+      ? "Cụm động từ"
+      : (isMultiWord && /verb/i.test(wikiMatch.pos) ? "Cụm động từ" : posToVi(wikiMatch.pos));
+    matchedPattern = wikiMatch.queryUsed || clean;
+  }
+
+  // 2. Query dictionaryapi.dev ONLY for exact full phrase (or single-word stems) — never strip words off a phrasal verb.
   try {
-    if (firstWord && words.length <= 2) {
-      var queries = words.length === 2 ? [clean.toLowerCase(), firstWord] : candidateStems(firstWord);
-      for (var q = 0; q < queries.length; q++) {
-        var res = UrlFetchApp.fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(queries[q]), { muteHttpExceptions: true });
-        if (res.getResponseCode() === 200) {
-          var arr = JSON.parse(res.getContentText() || "[]");
-          var entry = arr[0];
-          if (entry) {
-            ipa = entry.phonetic || "";
-            if (!ipa && entry.phonetics) {
-              for (var i = 0; i < entry.phonetics.length; i++) {
-                if (entry.phonetics[i].text) { ipa = entry.phonetics[i].text; break; }
-              }
-            }
-            if (entry.meanings && entry.meanings.length) {
-              var m = entry.meanings[0];
-              posVi = posToVi(m.partOfSpeech);
-              if (m.definitions && m.definitions.length) {
-                fullDefEn = String(m.definitions[0].definition || "").trim();
-                shortEn = simplifyDefA2B1(fullDefEn);
-              }
-            }
-            if (fullDefEn || ipa) break;
+    var dictQueries = isMultiWord ? [contextPattern.toLowerCase(), clean.toLowerCase()] : candidateStems(words[0] || "");
+    var seenQ = {};
+    for (var q = 0; q < dictQueries.length; q++) {
+      var dq = dictQueries[q];
+      if (!dq || seenQ[dq]) continue;
+      seenQ[dq] = true;
+      var res = UrlFetchApp.fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(dq), { muteHttpExceptions: true });
+      if (res.getResponseCode() !== 200) continue;
+      var arr = JSON.parse(res.getContentText() || "[]");
+      var entry = arr[0];
+      if (!entry) continue;
+      if (!ipa) {
+        ipa = entry.phonetic || "";
+        if (!ipa && entry.phonetics) {
+          for (var i = 0; i < entry.phonetics.length; i++) {
+            if (entry.phonetics[i].text) { ipa = entry.phonetics[i].text; break; }
           }
         }
       }
+      if (!fullDefEn && entry.meanings && entry.meanings.length) {
+        var bestDict = null;
+        for (var mIdx = 0; mIdx < entry.meanings.length; mIdx++) {
+          var m = entry.meanings[mIdx];
+          var defs = m.definitions || [];
+          for (var dIdx = 0; dIdx < defs.length; dIdx++) {
+            var dText = String(defs[dIdx].definition || "").trim();
+            var dEx = String(defs[dIdx].example || "").trim();
+            var sc = scoreDefinitionForContext(dText, dEx, clean, contextPattern, contextBlob);
+            if (!bestDict || sc > bestDict.score) {
+              bestDict = { score: sc, pos: m.partOfSpeech, fullDefEn: dText };
+            }
+          }
+        }
+        if (bestDict) {
+          fullDefEn = bestDict.fullDefEn;
+          shortEn = simplifyDefA2B1(fullDefEn);
+          posVi = isLikelyPhrasalVerb(clean) ? "Cụm động từ" : posToVi(bestDict.pos);
+        }
+      }
+      if (fullDefEn && ipa) break;
     }
   } catch (err) {}
 
+  // 3. Context-aware Vietnamese translation:
+  // If we matched a real English definition for the phrase in context, translate THAT definition so phrasal verbs don't translate literally!
   var meaningVi = "";
   try {
-    meaningVi = LanguageApp.translate(clean, "en", "vi");
+    if (isMultiWord && shortEn) {
+      meaningVi = LanguageApp.translate(shortEn, "en", "vi");
+    } else if (contextPattern !== clean) {
+      meaningVi = LanguageApp.translate(contextPattern + " (in: " + String(sentence || "").slice(0, 120) + ")", "en", "vi");
+      meaningVi = String(meaningVi || "").split("(")[0].trim();
+    } else {
+      meaningVi = LanguageApp.translate(clean, "en", "vi");
+    }
     if (!shortEn && meaningVi && meaningVi.toLowerCase() !== clean.toLowerCase()) {
       shortEn = LanguageApp.translate(meaningVi, "vi", "en");
     }
   } catch (err) {}
 
-  var cefr = estimateCefr(clean, fullDefEn.length);
+  var finalPos = posVi || (isLikelyPhrasalVerb(clean) ? "Cụm động từ" : (isMultiWord ? "Cụm từ" : "Từ vựng"));
+  var cefr = estimateCefr(matchedPattern || clean, fullDefEn.length);
   return {
     ipa: ipa,
-    posCefr: (posVi || (words.length >= 2 ? "Cụm từ" : "Từ vựng")) + " · " + cefr,
-    shortMeaningEn: shortEn || "Idiomatic / contextual expression",
-    fullDefEn: fullDefEn || "",
+    posCefr: finalPos + " · " + cefr,
+    shortMeaningEn: shortEn || "Contextual / idiomatic expression",
+    fullDefEn: fullDefEn ? (matchedPattern !== clean ? "[" + matchedPattern + "] " : "") + fullDefEn : "",
     meaningVi: meaningVi || clean
   };
 }
 
 function enrichBatchWithGemini(batch, apiKey) {
-  var prompt = "For each English word/chunk and context sentence below, return a JSON array of objects with exact keys: index (number), ipa (string), posCefr (Vietnamese POS + CEFR e.g. 'Tính từ · C1'), shortMeaningEn (short definition written using ONLY simple A2-B1 English words), fullDefEn (full dictionary definition in English), meaningVi (natural Vietnamese meaning in this context). Input: " + JSON.stringify(batch);
+  var prompt = [
+    "You are an expert English-Vietnamese lexicographer helping a learner reading novels and articles.",
+    "STRICT CONTEXT RULE: Never translate word-by-word or in isolation.",
+    "For every item, READ the full 'sentence', 'usageNote', and 'topic' FIRST to identify the exact contextual sense, phrasal verb, prepositional verb, idiom, or collocation (for example, 'rub off' inside \\"They're hoping he'll rub off on me.\\" operates as 'rub off on somebody' -> Vietnamese: 'ảnh hưởng / truyền sang (tính cách, thói quen) cho ai đó', POS: 'Cụm động từ · B2', NOT literal 'chà xát').",
+    "If 'contextPattern' shows a trailing particle/preposition (like 'rub off on'), explain that exact usage pattern in this sentence.",
+    "Return ONLY a JSON array of objects with exact keys:",
+    "- index (number, matching input index)",
+    "- ipa (string: IPA for the FULL chunk/phrase, never just the first word)",
+    "- posCefr (string: accurate Vietnamese POS for this exact contextual role + CEFR, e.g. 'Cụm động từ · B2', 'Thành ngữ · C1', 'Tính từ · B2')",
+    "- shortMeaningEn (string: concise definition written using ONLY simple A2-B1 English words, strictly matching the meaning in this sentence)",
+    "- fullDefEn (string: clear English dictionary definition matching this exact contextual sense; include pattern prefix like '[rub off on sb]' when helpful)",
+    "- meaningVi (string: natural, accurate Vietnamese meaning matching this exact context sentence)",
+    "Input: " + JSON.stringify(batch)
+  ].join("\\n");
   var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
   var res = UrlFetchApp.fetch(url, {
     method: "post",
@@ -350,22 +531,53 @@ function enrichBatchWithGemini(batch, apiKey) {
   return JSON.parse(txt);
 }
 
-function enrichSheetRows(limit) {
+function enrichSheetRows(limit, options) {
+  var opts = options || {};
+  var force = Boolean(opts.force);
+  var selectedOnly = Boolean(opts.selectedOnly);
+  var multiWordOnly = Boolean(opts.multiWordOnly);
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   ensureHeaders(sheet);
   var values = sheet.getDataRange().getValues();
   var maxCount = Number(limit || 25);
-  var candidates = [];
 
+  var selStart = -1;
+  var selEnd = -1;
+  if (selectedOnly) {
+    try {
+      var activeRange = sheet.getActiveRange();
+      if (activeRange) {
+        selStart = Math.max(1, activeRange.getRow() - 1);
+        selEnd = activeRange.getLastRow() - 1;
+      }
+    } catch (err) {}
+  }
+
+  var candidates = [];
   for (var r = 1; r < values.length; r++) {
+    if (selectedOnly && (r < selStart || r > selEnd)) continue;
     var chunk = String(values[r][2] || "").trim();
     if (!chunk) continue;
+    var words = chunk.split(/\\s+/).filter(Boolean);
+    if (multiWordOnly && words.length < 2) continue;
+
     var sentence = String(values[r][3] || "").trim();
     var meaning = String(values[r][4] || "").trim();
+    var usageNote = String(values[r][5] || "").trim();
+    var topic = String(values[r][6] || "").trim();
     var posCefr = String(values[r][14] || "").trim();
     var shortEn = String(values[r][15] || "").trim();
-    if (isPlaceholderMeaning(meaning) || !posCefr || !shortEn) {
-      candidates.push({ rowIdx: r, chunk: chunk, sentence: sentence, meaning: meaning });
+    var needsFill = isPlaceholderMeaning(meaning) || !posCefr || !shortEn;
+    if (force || needsFill) {
+      candidates.push({
+        rowIdx: r,
+        chunk: chunk,
+        contextPattern: expandChunkInSentence(chunk, sentence),
+        sentence: sentence,
+        usageNote: usageNote,
+        topic: topic,
+        meaning: meaning
+      });
     }
   }
 
@@ -374,9 +586,16 @@ function enrichSheetRows(limit) {
   var geminiMap = {};
   if (geminiKey && slice.length > 0) {
     try {
-      for (var g = 0; g < slice.length; g += 15) {
-        var sub = slice.slice(g, g + 15).map(function(it, idx) {
-          return { index: g + idx, chunk: it.chunk, sentence: it.sentence };
+      for (var g = 0; g < slice.length; g += 12) {
+        var sub = slice.slice(g, g + 12).map(function(it, idx) {
+          return {
+            index: g + idx,
+            chunk: it.chunk,
+            contextPattern: it.contextPattern,
+            sentence: it.sentence,
+            usageNote: it.usageNote,
+            topic: it.topic
+          };
         });
         var aiRes = enrichBatchWithGemini(sub, geminiKey);
         if (Array.isArray(aiRes)) {
@@ -388,16 +607,18 @@ function enrichSheetRows(limit) {
 
   var enriched = 0;
   slice.forEach(function(item, idx) {
-    var info = geminiMap[idx] || fetchFreeDictInfo(item.chunk, item.sentence);
+    var info = geminiMap[idx] || fetchFreeDictInfo(item.chunk, item.sentence, item.usageNote);
     var rNum = item.rowIdx + 1;
     var currentRow = values[item.rowIdx];
-    var nextMeaning = isPlaceholderMeaning(item.meaning) && info.meaningVi ? info.meaningVi : (currentRow[4] || info.meaningVi || "");
+    var nextMeaning = force
+      ? (info.meaningVi || currentRow[4] || "")
+      : (isPlaceholderMeaning(item.meaning) && info.meaningVi ? info.meaningVi : (currentRow[4] || info.meaningVi || ""));
     sheet.getRange(rNum, 5).setValue(nextMeaning);
     sheet.getRange(rNum, 14, 1, 4).setValues([[
-      currentRow[13] || info.ipa || "",
-      currentRow[14] || info.posCefr || "",
-      currentRow[15] || info.shortMeaningEn || "",
-      currentRow[16] || info.fullDefEn || ""
+      force ? (info.ipa || "") : (currentRow[13] || info.ipa || ""),
+      force ? (info.posCefr || currentRow[14] || "") : (currentRow[14] || info.posCefr || ""),
+      force ? (info.shortMeaningEn || currentRow[15] || "") : (currentRow[15] || info.shortMeaningEn || ""),
+      force ? (info.fullDefEn || "") : (currentRow[16] || info.fullDefEn || "")
     ]]);
     enriched += 1;
   });
@@ -773,7 +994,10 @@ function doPost(e) {
       return jsonOut(pushNotionFolders(payload.rootPageId, payload.items || []));
     }
     if (payload && payload.action === "enrichSheet") {
-      return jsonOut(enrichSheetRows(payload.limit || 25));
+      return jsonOut(enrichSheetRows(payload.limit || 25, {
+        force: Boolean(payload.force),
+        multiWordOnly: Boolean(payload.multiWordOnly)
+      }));
     }
     return jsonOut({ status: "error", message: "Unknown POST action." });
   } catch (err) {
@@ -1414,39 +1638,55 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
     }
   };
 
-  const handleEnrichGoogleSheet = async () => {
+  const handleEnrichGoogleSheet = async (options?: { force?: boolean; multiWordOnly?: boolean }) => {
     if (!config.sheetWebhookUrl.trim()) return;
+    const isRePhrases = Boolean(options?.multiWordOnly && options?.force);
     setSheetStatus(
       language === 'vi'
-        ? 'Đang tự động tra Từ điển, IPA, CEFR & Nghĩa Việt cho tối đa 25 dòng trên Sheet...'
-        : 'Auto-filling IPA, CEFR, Simple EN & Vietnamese meaning for up to 25 rows...'
+        ? isRePhrases
+          ? 'Đang phân tích lại tối đa 25 cụm 2+ từ (phrasal verb / idiom) theo đúng câu ngữ cảnh...'
+          : 'Đang tự động tra Từ điển theo ngữ cảnh, IPA, CEFR & Nghĩa Việt (tối đa 25 dòng)...'
+        : isRePhrases
+        ? 'Re-analyzing up to 25 multi-word chunks in full sentence context...'
+        : 'Auto-filling contextual meaning, IPA, CEFR & Simple EN (up to 25 rows)...'
     );
     try {
       const res = await fetch(config.sheetWebhookUrl.trim(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'enrichSheet', limit: 25 }),
+        body: JSON.stringify({
+          action: 'enrichSheet',
+          limit: 25,
+          force: Boolean(options?.force),
+          multiWordOnly: Boolean(options?.multiWordOnly),
+        }),
       });
       const json = (await res.json()) as {
         status?: string;
         message?: string;
         enriched?: number;
         remaining?: number;
+        usedGemini?: boolean;
       };
       if (json.status !== 'ok') {
         setSheetStatus(
           json.message ||
             (language === 'vi'
-              ? 'Hãy cập nhật code Apps Script mới (17 cột) và Deploy New version trước nhé.'
-              : 'Update Apps Script to the new 17-col script and deploy a New version first.')
+              ? 'Hãy cập nhật code Apps Script mới và Deploy New version trước nhé.'
+              : 'Update Apps Script to the latest code and deploy a New version first.')
         );
         return;
       }
       await handlePullFromGoogleSheet();
+      const engineLabel = json.usedGemini
+        ? 'Gemini AI'
+        : language === 'vi'
+        ? 'Wiktionary + ngữ cảnh'
+        : 'Wiktionary + context';
       setSheetStatus(
         language === 'vi'
-          ? `Đã điền nghĩa/IPA cho ${json.enriched ?? 0} từ (còn ${json.remaining ?? 0} từ chưa điền) và nạp lại về App!`
-          : `Enriched ${json.enriched ?? 0} rows (${json.remaining ?? 0} remaining) and synced back to App!`
+          ? `Đã cập nhật ${json.enriched ?? 0} từ bằng ${engineLabel} (còn ${json.remaining ?? 0} từ) và nạp lại về App!`
+          : `Updated ${json.enriched ?? 0} rows via ${engineLabel} (${json.remaining ?? 0} remaining) and synced back to App!`
       );
     } catch {
       setSheetStatus(
@@ -1840,12 +2080,24 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
             <button
               type="button"
               disabled={!config.sheetWebhookUrl.trim()}
-              onClick={handleEnrichGoogleSheet}
+              onClick={() => handleEnrichGoogleSheet()}
               style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkPrimary }}
               className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium disabled:opacity-40 cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {t.bridge.enrichSheet}
+            </button>
+            <button
+              type="button"
+              disabled={!config.sheetWebhookUrl.trim()}
+              onClick={() => handleEnrichGoogleSheet({ force: true, multiWordOnly: true })}
+              style={{ backgroundColor: palette.bgSurface, borderColor: palette.border, color: palette.inkMuted }}
+              className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {language === 'vi'
+                ? 'Phân tích lại cụm 2+ từ theo ngữ cảnh'
+                : 'Re-analyze 2+ word phrases in context'}
             </button>
             <button
               type="button"
