@@ -1293,19 +1293,41 @@ export function VstepView({
                         {activeQuestion.question}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      aria-label={isVi ? 'Nghe câu hỏi' : 'Listen to question'}
-                      onClick={() => speakText(activeQuestion.question, speechSettings)}
-                      style={{
-                        backgroundColor: palette.bgSurface,
-                        borderColor: palette.borderInput,
-                        color: palette.inkPrimary,
-                      }}
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border hover:opacity-80 cursor-pointer"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {activeQuestion.map && (
+                        <button
+                          type="button"
+                          onClick={() => setShowMapHint((v) => !v)}
+                          style={{
+                            backgroundColor: showMapHint ? palette.bgTintA : palette.bgSurface,
+                            borderColor: showMapHint ? palette.accent : palette.borderInput,
+                            color: palette.inkPrimary,
+                          }}
+                          className="inline-flex h-8 items-center rounded-xl border px-2.5 text-[11px] font-medium hover:opacity-85 cursor-pointer whitespace-nowrap"
+                        >
+                          {showMapHint
+                            ? isVi
+                              ? 'Ẩn dàn ý'
+                              : 'Hide Map'
+                            : isVi
+                            ? 'Hiện dàn ý'
+                            : 'Show Map'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={isVi ? 'Nghe câu hỏi' : 'Listen to question'}
+                        onClick={() => speakText(activeQuestion.question, speechSettings)}
+                        style={{
+                          backgroundColor: palette.bgSurface,
+                          borderColor: palette.borderInput,
+                          color: palette.inkPrimary,
+                        }}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border hover:opacity-80 cursor-pointer"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Structured A–R–E–Ext Map */}
@@ -1924,55 +1946,51 @@ export function VstepView({
               </div>
 
               {/* Compact Voice & Coaching Options */}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
-                <select
-                  aria-label={isVi ? 'Giọng giám khảo AI' : 'Examiner voice'}
-                  value={voiceName}
-                  disabled={liveStatus === 'ready' || liveStatus === 'connecting'}
-                  onChange={(e) => setVoiceName(e.target.value)}
-                  style={{
-                    backgroundColor: palette.bgInput,
-                    borderColor: palette.borderInput,
-                    color: palette.inkPrimary,
-                  }}
-                  className="w-full rounded-xl border px-3 py-2 text-xs font-medium outline-none disabled:opacity-60"
-                >
-                  {GEMINI_LIVE_VOICES.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label} — {isVi ? v.hintVi : v.hintEn}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                {voiceEngine === 'live' && (
+                  <select
+                    aria-label={isVi ? 'Giọng giám khảo AI' : 'Examiner voice'}
+                    value={voiceName}
+                    disabled={liveStatus === 'ready' || liveStatus === 'connecting'}
+                    onChange={(e) => setVoiceName(e.target.value)}
+                    style={{
+                      backgroundColor: palette.bgInput,
+                      borderColor: palette.borderInput,
+                      color: palette.inkPrimary,
+                    }}
+                    className="flex-1 rounded-xl border px-3 py-2 text-xs font-medium outline-none disabled:opacity-60"
+                  >
+                    {GEMINI_LIVE_VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label} — {isVi ? v.hintVi : v.hintEn}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <label className="flex flex-1 items-center gap-2 text-[11px] font-medium" style={{ color: palette.inkMuted }}>
+                  <span className="whitespace-nowrap">
+                    {isVi ? 'Kiểu gợi ý AI:' : 'AI coaching style:'}
+                  </span>
+                  <select
+                    aria-label={isVi ? 'Kiểu gợi ý trả lời của AI' : 'AI coaching style'}
+                    value={shortMode ? 'short' : 'full'}
+                    onChange={(e) => setShortMode(e.target.value === 'short')}
+                    style={{
+                      backgroundColor: palette.bgInput,
+                      borderColor: palette.borderInput,
+                      color: palette.inkPrimary,
+                    }}
+                    className="min-w-0 flex-1 rounded-xl border px-2.5 py-2 text-xs font-medium outline-none cursor-pointer"
+                  >
+                    <option value="short">
+                      {isVi ? 'Ngắn gọn 3–4 câu (A–R–E)' : 'Concise 3–4 sentences (A–R–E)'}
                     </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setShortMode((v) => !v)}
-                  style={{
-                    backgroundColor: shortMode ? palette.accent : palette.bgInput,
-                    color: shortMode ? palette.accentText : palette.inkPrimary,
-                    borderColor: shortMode ? palette.accent : palette.borderInput,
-                  }}
-                  className="rounded-xl border px-3 py-2 text-[11px] font-medium whitespace-nowrap cursor-pointer"
-                >
-                  {isVi ? '3–4 câu A–R–E' : 'Short A–R–E'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowMapHint((v) => !v)}
-                  style={{
-                    backgroundColor: showMapHint ? palette.bgTintA : palette.bgInput,
-                    color: palette.inkPrimary,
-                    borderColor: palette.borderInput,
-                  }}
-                  className="rounded-xl border px-3 py-2 text-[11px] font-medium whitespace-nowrap cursor-pointer"
-                >
-                  {showMapHint
-                    ? isVi
-                      ? 'Hiện Map'
-                      : 'Map: On'
-                    : isVi
-                    ? 'Ẩn Map'
-                    : 'Map: Off'}
-                </button>
+                    <option value="full">
+                      {isVi ? 'Đầy đủ tự nhiên (B2–C1)' : 'Fuller natural upgrade (B2–C1)'}
+                    </option>
+                  </select>
+                </label>
               </div>
             </section>
           </div>

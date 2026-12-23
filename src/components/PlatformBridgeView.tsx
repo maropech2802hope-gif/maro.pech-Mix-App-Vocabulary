@@ -515,7 +515,7 @@ function enrichBatchWithGemini(batch, apiKey) {
     "- meaningVi (string: natural, accurate Vietnamese meaning matching this exact context sentence)",
     "Input: " + JSON.stringify(batch)
   ].join("\\n");
-  var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
+  var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey);
   var res = UrlFetchApp.fetch(url, {
     method: "post",
     muteHttpExceptions: true,
@@ -1129,7 +1129,7 @@ function handleVstepVoiceTurn(payload) {
   }
   contents.push({ role: "user", parts: userParts });
 
-  var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
+  var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey);
   var res = UrlFetchApp.fetch(url, {
     method: "post",
     muteHttpExceptions: true,
