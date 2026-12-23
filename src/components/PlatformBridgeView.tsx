@@ -1095,6 +1095,78 @@ function updateVstepNotionSample(pageRaw, propName, newValue) {
   return { status: "ok", pageId: pageId, property: propName };
 }
 
+function handleVstepVoiceTurn(payload) {
+  var apiKey = PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY") || "";
+  if (!apiKey) {
+    throw new Error("Thiếu GEMINI_API_KEY trong Apps Script → Project Settings → Script Properties (lấy miễn phí tại aistudio.google.com/apikey).");
+  }
+  var systemText = String(payload.systemInstruction || "You are a warm, concise VSTEP Speaking Part 1 examiner.").slice(0, 10000);
+  var history = Array.isArray(payload.history) ? payload.history.slice(-8) : [];
+  var contents = [];
+  history.forEach(function(h) {
+    if (!h || !h.text) return;
+    contents.push({
+      role: h.role === "ai" ? "model" : "user",
+      parts: [{ text: String(h.text).slice(0, 1500) }]
+    });
+  });
+
+  var userParts = [];
+  if (payload.audioBase64 && payload.audioMimeType) {
+    userParts.push({
+      inlineData: {
+        mimeType: String(payload.audioMimeType),
+        data: String(payload.audioBase64)
+      }
+    });
+    userParts.push({
+      text: String(payload.promptText || "Listen carefully to the learner's audio (including real pronunciation, word endings, and tense). Return JSON with keys: userTranscript (exact words you heard) and aiReply (short natural spoken coaching response under 25-30 seconds to be read aloud, no markdown bullets).")
+    });
+  } else {
+    userParts.push({
+      text: String(payload.promptText || "Greet the learner warmly and ask the active VSTEP Part 1 question now. Return JSON with userTranscript (empty string) and aiReply (short natural spoken prompt).")
+    });
+  }
+  contents.push({ role: "user", parts: userParts });
+
+  var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
+  var res = UrlFetchApp.fetch(url, {
+    method: "post",
+    muteHttpExceptions: true,
+    contentType: "application/json",
+    payload: JSON.stringify({
+      systemInstruction: {
+        parts: [{
+          text: systemText + "\\n\\nIMPORTANT OUTPUT FORMAT: Always return valid JSON object with EXACTLY two string fields: \\"userTranscript\\" (what the learner just spoke, or empty string if no audio was sent) and \\"aiReply\\" (plain spoken English/Vietnamese text ONLY, NO markdown asterisks or bullet lists, short and natural like a live phone tutor under 25-30 seconds)."
+        }]
+      },
+      contents: contents,
+      generationConfig: {
+        responseMimeType: "application/json"
+      }
+    })
+  });
+
+  var code = res.getResponseCode();
+  var text = res.getContentText();
+  if (code < 200 || code >= 300) {
+    throw new Error("Gemini API lỗi (" + code + "): " + text.slice(0, 220));
+  }
+  var json = JSON.parse(text);
+  var rawOut = (json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].text) || "";
+  var parsed;
+  try {
+    parsed = JSON.parse(rawOut);
+  } catch (err) {
+    parsed = { userTranscript: "", aiReply: rawOut.trim() };
+  }
+  return {
+    status: "ok",
+    userTranscript: String(parsed.userTranscript || "").trim(),
+    aiReply: String(parsed.aiReply || "").trim()
+  };
+}
+
 function doPost(e) {
   try {
     if (!e || !e.postData || !e.postData.contents) {
@@ -1113,6 +1185,9 @@ function doPost(e) {
     }
     if (payload && payload.action === "updateVstepNotionSample") {
       return jsonOut(updateVstepNotionSample(payload.pageId, payload.propertyName, payload.value));
+    }
+    if (payload && payload.action === "vstepVoiceTurn") {
+      return jsonOut(handleVstepVoiceTurn(payload));
     }
     if (payload && payload.action === "enrichSheet") {
       return jsonOut(enrichSheetRows(payload.limit || 25, {

@@ -181,7 +181,9 @@ export function VstepView({
   const [isRefreshingTopic, setIsRefreshingTopic] = useState<boolean>(false);
 
   // Live session state
+  const [voiceEngine, setVoiceEngine] = useState<'live' | 'turn'>('live');
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('idle');
+  const [turnStatus, setTurnStatus] = useState<'idle' | 'recording' | 'thinking'>('idle');
   const [liveError, setLiveError] = useState<string | null>(null);
   const [serverLiveReady, setServerLiveReady] = useState<boolean | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -218,6 +220,10 @@ export function VstepView({
   const callStartRef = useRef<number | null>(null);
   const lastRmsUpdateRef = useRef<number>(0);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordStreamRef = useRef<MediaStream | null>(null);
+  const turnStartRef = useRef<number | null>(null);
 
   const activeTopic = useMemo(() => {
     return topics.find((t) => t.id === selectedTopicId) ?? topics[0];
@@ -251,18 +257,24 @@ export function VstepView({
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [transcript]);
 
-  // Check server live backend availability on mount
+  // Check server live backend availability on mount (auto-switch to free Apps Script turn mode on Vercel)
   useEffect(() => {
     let cancelled = false;
     fetch('/api/vstep/health')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!cancelled && data && typeof data.liveAvailable === 'boolean') {
-          setServerLiveReady(data.liveAvailable);
+        if (cancelled) return;
+        const ok = Boolean(data && data.liveAvailable === true);
+        setServerLiveReady(ok);
+        if (!ok) {
+          setVoiceEngine('turn');
         }
       })
       .catch(() => {
-        if (!cancelled) setServerLiveReady(false);
+        if (!cancelled) {
+          setServerLiveReady(false);
+          setVoiceEngine('turn');
+        }
       });
     return () => {
       cancelled = true;
@@ -565,13 +577,190 @@ export function VstepView({
     }
   };
 
+  const blobToBase64 = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        const base64 = result.includes(',') ? result.split(',')[1] : result;
+        resolve(base64);
+      };
+      reader.onerror = () => reject(new Error('Could not read recorded audio.'));
+      reader.readAsDataURL(blob);
+    });
+
+  const sendTurnToAppsScript = async (opts: {
+    audioBase64?: string;
+    audioMimeType?: string;
+    promptText?: string;
+  }) => {
+    if (!activeTopic) return;
+    const webhook = bridgeConfig.sheetWebhookUrl.trim();
+    if (!webhook) {
+      setLiveError(
+        isVi
+          ? 'Chưa dán link Apps Script /exec ở mục Cầu nối (Bridge). Vào Cầu nối dán link để dùng miễn phí trên điện thoại.'
+          : 'Missing Apps Script /exec URL in Bridge tab.'
+      );
+      setTurnStatus('idle');
+      return;
+    }
+
+    setLiveError(null);
+    setTurnStatus('thinking');
+    try {
+      const systemInstruction = buildVstepLiveSystemPrompt(
+        activeTopic,
+        activeQIndex,
+        usedChunks,
+        showMapHint,
+        shortMode
+      );
+      const res = await fetch(webhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'vstepVoiceTurn',
+          systemInstruction,
+          history: transcript.slice(-8).map((t) => ({ role: t.role, text: t.text })),
+          audioBase64: opts.audioBase64 || '',
+          audioMimeType: opts.audioMimeType || '',
+          promptText: opts.promptText || '',
+        }),
+      });
+      const json = await res.json();
+      if (json.status !== 'ok') {
+        throw new Error(
+          json.message ||
+            (isVi
+              ? 'Chưa phản hồi được. Hãy copy mã Apps Script mới nhất ở Cầu nối và deploy New version.'
+              : 'Apps Script error. Please redeploy the latest Apps Script version.')
+        );
+      }
+      if (json.userTranscript) {
+        setTranscript((prev) => [
+          ...prev,
+          { id: `user-${Date.now()}`, role: 'user', text: String(json.userTranscript) },
+        ]);
+      }
+      if (json.aiReply) {
+        const reply = String(json.aiReply).trim();
+        setTranscript((prev) => [
+          ...prev,
+          { id: `ai-${Date.now() + 1}`, role: 'ai', text: reply },
+        ]);
+        speakText(reply, speechSettings);
+      }
+      if (onLogStudyMinutes && turnStartRef.current) {
+        const elapsedMin = Math.floor((Date.now() - turnStartRef.current) / 60000);
+        if (elapsedMin >= 1) {
+          onLogStudyMinutes(elapsedMin);
+          turnStartRef.current = Date.now();
+        }
+      }
+    } catch (err) {
+      setLiveError(
+        err instanceof Error
+          ? err.message
+          : isVi
+          ? 'Lỗi kết nối Apps Script.'
+          : 'Could not reach Apps Script webhook.'
+      );
+    } finally {
+      setTurnStatus('idle');
+    }
+  };
+
+  const startTurnRecording = async () => {
+    if (!activeTopic) return;
+    setLiveError(null);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (!turnStartRef.current) turnStartRef.current = Date.now();
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordStreamRef.current = stream;
+
+      const mimeCandidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+      ];
+      const supportedMime =
+        typeof MediaRecorder !== 'undefined'
+          ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported?.(m)) || ''
+          : '';
+
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
+
+      recordedChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+      recorder.onstop = async () => {
+        const mimeType = recorder.mimeType || supportedMime || 'audio/webm';
+        const blob = new Blob(recordedChunksRef.current, { type: mimeType });
+        recordStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+        recordStreamRef.current = null;
+        if (blob.size < 400) {
+          setLiveError(
+            isVi
+              ? 'Đoạn ghi âm quá ngắn. Hãy giữ mic nói ít nhất 1 giây rồi bấm gửi.'
+              : 'Recording too short. Speak for at least 1 second.'
+          );
+          setTurnStatus('idle');
+          return;
+        }
+        try {
+          const b64 = await blobToBase64(blob);
+          const cleanMime = mimeType.split(';')[0] || 'audio/webm';
+          await sendTurnToAppsScript({ audioBase64: b64, audioMimeType: cleanMime });
+        } catch {
+          setLiveError(isVi ? 'Không đọc được file ghi âm.' : 'Failed to encode audio.');
+          setTurnStatus('idle');
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setTurnStatus('recording');
+    } catch {
+      setLiveError(
+        isVi
+          ? 'Chưa cấp quyền micro. Hãy cho phép mic trên trình duyệt rồi bấm lại.'
+          : 'Microphone access denied.'
+      );
+      setTurnStatus('idle');
+    }
+  };
+
+  const stopAndSendTurnRecording = () => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      setTurnStatus('thinking');
+      recorder.stop();
+    }
+  };
+
   const handleSelectQuestion = (index: number) => {
     setActiveQIndex(index);
     const q = activeTopic?.questions[index];
-    if (q && liveStatus === 'ready') {
+    if (!q) return;
+    if (voiceEngine === 'live' && liveStatus === 'ready') {
       sendLivePrompt(
         `Let's jump to Q${index + 1} (${q.labelEn}): "${q.question}". Please ask it naturally now and remind me of 1-2 fresh unused chunks.`
       );
+    } else if (voiceEngine === 'turn' && bridgeConfig.sheetWebhookUrl.trim()) {
+      void sendTurnToAppsScript({
+        promptText: `Let's switch to Q${index + 1} (${q.labelEn}): "${q.question}". Ask it warmly in 1-2 short sentences and suggest 1-2 fresh unused chunks.`,
+      });
     }
   };
 
@@ -1394,41 +1583,81 @@ export function VstepView({
               </div>
             </section>
 
-            {/* RIGHT: Live Voice Call Stage */}
+            {/* RIGHT: Voice Call Stage (Live WebSocket OR Free Apps Script Turn-by-Turn for Vercel) */}
             <section
               style={{ backgroundColor: palette.bgSurface, borderColor: palette.border }}
               className="flex flex-col justify-between rounded-3xl border p-4 sm:p-5 shadow-xs space-y-4"
             >
+              {/* Mode Switcher */}
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  style={{ backgroundColor: palette.bgSoft, borderColor: palette.border }}
+                  className="inline-flex w-full rounded-xl border p-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (liveStatus === 'ready') stopLiveCall(true);
+                      setLiveError(null);
+                      setVoiceEngine('turn');
+                    }}
+                    style={{
+                      backgroundColor: voiceEngine === 'turn' ? palette.accent : 'transparent',
+                      color: voiceEngine === 'turn' ? palette.accentText : palette.inkMuted,
+                    }}
+                    className="flex-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {isVi ? 'Nói từng lượt (Free · Vercel)' : 'Turn Voice (Free)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={serverLiveReady === false}
+                    onClick={() => {
+                      setLiveError(null);
+                      setVoiceEngine('live');
+                    }}
+                    style={{
+                      backgroundColor: voiceEngine === 'live' ? palette.accent : 'transparent',
+                      color: voiceEngine === 'live' ? palette.accentText : palette.inkMuted,
+                    }}
+                    className="flex-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45"
+                  >
+                    {isVi ? 'Gọi Live 2 chiều' : 'Live Call'}
+                  </button>
+                </div>
+              </div>
+
               {/* Voice Orb Center */}
               <div
                 style={{ backgroundColor: palette.bgSoft, borderColor: palette.border }}
                 className="flex flex-1 flex-col items-center justify-center rounded-2xl border px-4 py-6 text-center"
               >
                 <div className="relative flex h-32 w-32 items-center justify-center">
-                  {liveStatus === 'ready' && (
+                  {(liveStatus === 'ready' || turnStatus === 'recording') && (
                     <div
                       aria-hidden="true"
                       style={{
-                        backgroundColor: aiSpeaking ? palette.accent : '#C86D51',
-                        transform: `scale(${orbScale + 0.16})`,
-                        opacity: aiSpeaking ? 0.22 : 0.12 + micLevel * 0.25,
+                        backgroundColor:
+                          voiceEngine === 'live' && aiSpeaking ? palette.accent : '#C86D51',
+                        transform: `scale(${voiceEngine === 'turn' ? 1.18 : orbScale + 0.16})`,
+                        opacity: voiceEngine === 'turn' ? 0.25 : aiSpeaking ? 0.22 : 0.12 + micLevel * 0.25,
                       }}
-                      className="absolute inset-0 rounded-full transition-transform duration-150 ease-out"
+                      className={`absolute inset-0 rounded-full transition-transform duration-150 ease-out ${
+                        turnStatus === 'recording' ? 'animate-pulse' : ''
+                      }`}
                     />
                   )}
                   <div
                     style={{
                       background:
-                        liveStatus === 'ready'
-                          ? aiSpeaking
-                            ? `radial-gradient(circle at 32% 30%, ${palette.bgTintA}, ${palette.accent})`
-                            : `radial-gradient(circle at 32% 30%, #F9E6A2, #C86D51)`
+                        turnStatus === 'recording' || (liveStatus === 'ready' && !aiSpeaking)
+                          ? `radial-gradient(circle at 32% 30%, #F9E6A2, #C86D51)`
                           : `radial-gradient(circle at 32% 30%, ${palette.bgTintA}, ${palette.accent})`,
-                      transform: `scale(${orbScale})`,
+                      transform: `scale(${voiceEngine === 'live' ? orbScale : turnStatus === 'recording' ? 1.06 : 1})`,
                     }}
                     className="relative flex h-24 w-24 items-center justify-center rounded-full shadow-md transition-transform duration-150 ease-out"
                   >
-                    {liveStatus === 'connecting' ? (
+                    {liveStatus === 'connecting' || turnStatus === 'thinking' ? (
                       <RefreshCw className="h-8 w-8 text-white animate-spin" />
                     ) : liveStatus === 'ready' && isMuted ? (
                       <MicOff className="h-8 w-8 text-white" />
@@ -1440,27 +1669,47 @@ export function VstepView({
 
                 <div className="mt-4 space-y-0.5">
                   <p className="text-sm font-semibold">
-                    {liveStatus === 'idle' &&
-                      (isVi ? 'Sẵn sàng gọi luyện nói' : 'Ready to start')}
-                    {liveStatus === 'connecting' &&
-                      (isVi ? 'Đang kết nối giám khảo AI...' : 'Connecting examiner...')}
-                    {liveStatus === 'ready' &&
-                      (aiSpeaking
+                    {voiceEngine === 'turn' ? (
+                      turnStatus === 'recording'
                         ? isVi
-                          ? 'AI đang nói...'
-                          : 'AI speaking...'
-                        : isMuted
+                          ? 'Đang ghi âm câu trả lời...'
+                          : 'Recording your answer...'
+                        : turnStatus === 'thinking'
                         ? isVi
-                          ? 'Đang tắt mic'
-                          : 'Muted'
+                          ? 'AI đang nghe phát âm & phản hồi...'
+                          : 'AI is listening & replying...'
                         : isVi
-                        ? 'Đang nghe bạn nói...'
-                        : 'Listening...')}
-                    {liveStatus === 'error' &&
-                      (isVi ? 'Chưa kết nối được mic' : 'Connection error')}
+                        ? 'Sẵn sàng nói (miễn phí qua Vercel)'
+                        : 'Ready to speak (Free via Vercel)'
+                    ) : (
+                      <>
+                        {liveStatus === 'idle' &&
+                          (isVi ? 'Sẵn sàng gọi luyện nói' : 'Ready to start')}
+                        {liveStatus === 'connecting' &&
+                          (isVi ? 'Đang kết nối giám khảo AI...' : 'Connecting examiner...')}
+                        {liveStatus === 'ready' &&
+                          (aiSpeaking
+                            ? isVi
+                              ? 'AI đang nói...'
+                              : 'AI speaking...'
+                            : isMuted
+                            ? isVi
+                              ? 'Đang tắt mic'
+                              : 'Muted'
+                            : isVi
+                            ? 'Đang nghe bạn nói...'
+                            : 'Listening...')}
+                        {liveStatus === 'error' &&
+                          (isVi ? 'Chưa kết nối được mic' : 'Connection error')}
+                      </>
+                    )}
                   </p>
                   <p style={{ color: palette.inkMuted }} className="text-[11px]">
-                    {liveStatus === 'ready'
+                    {voiceEngine === 'turn'
+                      ? isVi
+                        ? 'AI nghe trực tiếp giọng nói · Đọc phản hồi theo giọng bạn chọn trong Settings'
+                        : 'Real audio check · Spoken back in your Settings voice'
+                      : liveStatus === 'ready'
                       ? `${formattedTime} · ${isVi ? 'Nói tự nhiên, không giới hạn 30 phút' : 'Speak naturally'}`
                       : isVi
                       ? `Giọng ${voiceName} · Mỗi lượt AI trả lời ngắn dưới 30 giây`
@@ -1474,20 +1723,72 @@ export function VstepView({
                   </div>
                 )}
 
-                {serverLiveReady === false && liveStatus === 'idle' && !liveError && (
+                {voiceEngine === 'turn' && !bridgeConfig.sheetWebhookUrl.trim() && !liveError && (
                   <div
                     style={{ backgroundColor: palette.bgTintB, color: palette.inkPrimary }}
                     className="mt-3 max-w-sm rounded-xl px-3 py-1.5 text-[11px] leading-relaxed"
                   >
                     {isVi
-                      ? 'Gọi trực tiếp chạy trên server /live của link AI Studio này.'
-                      : 'Live voice uses the /live server on this app URL.'}
+                      ? 'Vào Cầu nối dán link Apps Script /exec (có GEMINI_API_KEY miễn phí trong Script Properties) là nói được ngay trên điện thoại!'
+                      : 'Add your Apps Script /exec URL in Bridge (with free GEMINI_API_KEY in Script Properties) to start speaking.'}
                   </div>
                 )}
 
                 {/* Call Controls */}
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                  {liveStatus !== 'ready' && liveStatus !== 'connecting' ? (
+                  {voiceEngine === 'turn' ? (
+                    turnStatus === 'idle' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void startTurnRecording()}
+                          style={{ backgroundColor: palette.accent, color: palette.accentText }}
+                          className="inline-flex items-center gap-2 rounded-2xl px-6 py-2.5 text-sm font-medium shadow-sm hover:opacity-90 cursor-pointer"
+                        >
+                          <Mic className="h-4 w-4" />
+                          <span>{isVi ? 'Bấm để nói' : 'Tap to Speak'}</span>
+                        </button>
+                        {transcript.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void sendTurnToAppsScript({
+                                promptText: `Greet me warmly in 1 sentence and ask Q${activeQIndex + 1}: "${activeQuestion?.question ?? ''}".`,
+                              })
+                            }
+                            style={{
+                              backgroundColor: palette.bgSurface,
+                              borderColor: palette.borderInput,
+                              color: palette.inkPrimary,
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-medium cursor-pointer"
+                          >
+                            <Volume2 className="h-3.5 w-3.5" />
+                            <span>{isVi ? 'AI hỏi trước' : 'AI asks first'}</span>
+                          </button>
+                        )}
+                      </>
+                    ) : turnStatus === 'recording' ? (
+                      <button
+                        type="button"
+                        onClick={stopAndSendTurnRecording}
+                        className="inline-flex items-center gap-2 rounded-2xl bg-[#C86D51] px-6 py-2.5 text-sm font-medium text-white shadow-sm hover:opacity-90 cursor-pointer"
+                      >
+                        <Save className="h-4 w-4" />
+                        <span>{isVi ? 'Dừng & gửi AI nghe' : 'Stop & Send'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        style={{ backgroundColor: palette.bgInput, color: palette.inkMuted }}
+                        className="inline-flex items-center gap-2 rounded-2xl px-6 py-2.5 text-sm font-medium"
+                      >
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                        <span>{isVi ? 'Đang nghe & trả lời...' : 'Thinking...'}</span>
+                      </button>
+                    )
+                  ) : liveStatus !== 'ready' && liveStatus !== 'connecting' ? (
                     <button
                       type="button"
                       onClick={startLiveCall}
@@ -1541,8 +1842,8 @@ export function VstepView({
                   )}
                 </div>
 
-                {/* Quick spoken buttons during active call */}
-                {liveStatus === 'ready' && (
+                {/* Quick spoken buttons (both Live Call AND Turn Voice modes) */}
+                {(liveStatus === 'ready' || (voiceEngine === 'turn' && turnStatus === 'idle')) && (
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
                     <button
                       type="button"
@@ -1562,11 +1863,12 @@ export function VstepView({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        sendLivePrompt(
-                          'I want to retry the same question right now. Listen to my new attempt and give short feedback.'
-                        )
-                      }
+                      onClick={() => {
+                        const p =
+                          'I want to retry the same question right now. Give me a quick encouraging cue to speak again.';
+                        if (voiceEngine === 'live') sendLivePrompt(p);
+                        else void sendTurnToAppsScript({ promptText: p });
+                      }}
                       style={{
                         backgroundColor: palette.bgSurface,
                         borderColor: palette.borderInput,
@@ -1579,11 +1881,12 @@ export function VstepView({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        sendLivePrompt(
-                          'Give me a very short 3-sentence natural version following A-R-E keeping my own idea.'
-                        )
-                      }
+                      onClick={() => {
+                        const p =
+                          'Give me a very short 3-sentence natural version following A-R-E keeping my own idea.';
+                        if (voiceEngine === 'live') sendLivePrompt(p);
+                        else void sendTurnToAppsScript({ promptText: p });
+                      }}
                       style={{
                         backgroundColor: palette.bgSurface,
                         borderColor: palette.borderInput,
@@ -1596,12 +1899,16 @@ export function VstepView({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        activeQuestion?.sample &&
-                        sendLivePrompt(
-                          `Please read aloud this sample answer clearly at a natural pace: "${activeQuestion.sample}"`
-                        )
-                      }
+                      onClick={() => {
+                        if (!activeQuestion?.sample) return;
+                        if (voiceEngine === 'live') {
+                          sendLivePrompt(
+                            `Please read aloud this sample answer clearly at a natural pace: "${activeQuestion.sample}"`
+                          );
+                        } else {
+                          speakText(activeQuestion.sample, speechSettings);
+                        }
+                      }}
                       style={{
                         backgroundColor: palette.bgSurface,
                         borderColor: palette.borderInput,
