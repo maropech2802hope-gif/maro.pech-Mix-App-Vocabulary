@@ -44,6 +44,32 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Daily Chunk Widget',
+              short_name: 'Daily Chunk',
+              url: '/?view=widget',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+            },
+            {
+              name: 'Practice Chunks',
+              short_name: 'Practice',
+              url: '/?tab=practice',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+            },
+            {
+              name: 'VSTEP Speaking Live',
+              short_name: 'VSTEP',
+              url: '/?tab=practice&mode=vstep',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+            },
+            {
+              name: 'Progress & Calendar',
+              short_name: 'Progress',
+              url: '/?tab=progress',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+            },
+          ],
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

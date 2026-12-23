@@ -14,6 +14,7 @@ import {
   INITIAL_FOLDERS,
   INITIAL_SETTINGS,
 } from './data/seedGigData';
+import { INITIAL_VSTEP_TOPICS } from './data/seedVstepData';
 import { getResolvedPalette } from './data/themes';
 import { TRANSLATIONS } from './i18n/translations';
 import {
@@ -25,10 +26,13 @@ import {
   KindleParsedCandidate,
   SrsRating,
   VocabFolder,
+  VstepTopic,
 } from './types/vocab';
 import { WordShelfView } from './components/WordShelfView';
 import { FoldersPageView } from './components/FoldersPageView';
 import { ChunkPracticeView } from './components/ChunkPracticeView';
+import { VstepView } from './components/VstepView';
+import { DailyWidgetView } from './components/DailyWidgetView';
 import { ProgressCalendarView } from './components/ProgressCalendarView';
 import { PlatformBridgeView } from './components/PlatformBridgeView';
 import { SettingsModal } from './components/SettingsModal';
@@ -41,6 +45,7 @@ const STORAGE_KEYS = {
   config: 'maropech_config_v2',
   settings: 'maropech_settings_v2',
   practiceLog: 'maropech_practice_log_v1',
+  vstepTopics: 'maropech_vstep_topics_v1',
 };
 
 function getTodayDateKey(): string {
@@ -61,7 +66,22 @@ function loadStorage<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('shelf');
+  const [activeTab, setActiveTab] = useState<AppTab>(() => {
+    if (typeof window === 'undefined') return 'shelf';
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab === 'shelf' || tab === 'folders' || tab === 'practice' || tab === 'progress' || tab === 'bridge') {
+      return tab;
+    }
+    return 'shelf';
+  });
+  const [practiceSubTab, setPracticeSubTab] = useState<'chunks' | 'vstep'>(() => {
+    if (typeof window === 'undefined') return 'chunks';
+    return new URLSearchParams(window.location.search).get('mode') === 'vstep' ? 'vstep' : 'chunks';
+  });
+  const [isWidgetView, setIsWidgetView] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('view') === 'widget';
+  });
   const [practiceFocusId, setPracticeFocusId] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const isOnline = useOnlineStatus();
@@ -84,24 +104,30 @@ export default function App() {
   const [practiceLog, setPracticeLog] = useState<Record<string, DailyActivityEntry>>(() =>
     loadStorage(STORAGE_KEYS.practiceLog, {})
   );
+  const [vstepTopics, setVstepTopics] = useState<VstepTopic[]>(() =>
+    loadStorage(STORAGE_KEYS.vstepTopics, INITIAL_VSTEP_TOPICS)
+  );
 
   // Hydrate from high-capacity IndexedDB on mount (migrating existing localStorage smoothly)
   useEffect(() => {
     let active = true;
     (async () => {
-      const [idbFolders, idbChunks, idbConfig, idbSettings, idbPracticeLog] = await Promise.all([
-        idbGet<VocabFolder[]>(STORAGE_KEYS.folders),
-        idbGet<ChunkItem[]>(STORAGE_KEYS.chunks),
-        idbGet<BridgeConfig>(STORAGE_KEYS.config),
-        idbGet<AppSettings>(STORAGE_KEYS.settings),
-        idbGet<Record<string, DailyActivityEntry>>(STORAGE_KEYS.practiceLog),
-      ]);
+      const [idbFolders, idbChunks, idbConfig, idbSettings, idbPracticeLog, idbVstep] =
+        await Promise.all([
+          idbGet<VocabFolder[]>(STORAGE_KEYS.folders),
+          idbGet<ChunkItem[]>(STORAGE_KEYS.chunks),
+          idbGet<BridgeConfig>(STORAGE_KEYS.config),
+          idbGet<AppSettings>(STORAGE_KEYS.settings),
+          idbGet<Record<string, DailyActivityEntry>>(STORAGE_KEYS.practiceLog),
+          idbGet<VstepTopic[]>(STORAGE_KEYS.vstepTopics),
+        ]);
       if (!active) return;
       if (idbFolders) setFolders(idbFolders);
       if (idbChunks) setChunks(idbChunks);
       if (idbConfig) setConfig(idbConfig);
       if (idbSettings) setSettings({ ...INITIAL_SETTINGS, ...idbSettings });
       if (idbPracticeLog) setPracticeLog(idbPracticeLog);
+      if (idbVstep && idbVstep.length > 0) setVstepTopics(idbVstep);
       setIsHydrated(true);
     })();
     return () => {
@@ -158,6 +184,16 @@ export default function App() {
       // ignore
     }
   }, [practiceLog, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    void idbSet(STORAGE_KEYS.vstepTopics, vstepTopics);
+    try {
+      localStorage.setItem(STORAGE_KEYS.vstepTopics, JSON.stringify(vstepTopics));
+    } catch {
+      // ignore
+    }
+  }, [vstepTopics, isHydrated]);
 
   const hasCustomBg = Boolean(settings.customBgUrl?.trim());
   const [detectedBgDark, setDetectedBgDark] = useState(false);
@@ -261,17 +297,24 @@ export default function App() {
   ) => {
     let targetFolderId = item.folderId;
     if (item.folderId === '__new__' && newFolderName) {
-      const createdId = `folder-${Date.now()}`;
-      const newFolder: VocabFolder = {
-        id: createdId,
-        name: newFolderName,
-        tag: 'General',
-        description: newFolderName,
-        accentHex: palette.spineColors[folders.length % palette.spineColors.length],
-        pattern: 'stripes',
-      };
-      setFolders((prev) => [...prev, newFolder]);
-      targetFolderId = createdId;
+      const existingFolder = folders.find(
+        (f) => f.name.trim().toLowerCase() === newFolderName.trim().toLowerCase()
+      );
+      if (existingFolder) {
+        targetFolderId = existingFolder.id;
+      } else {
+        const createdId = `folder-${Date.now()}`;
+        const newFolder: VocabFolder = {
+          id: createdId,
+          name: newFolderName,
+          tag: newFolderName.startsWith('VSTEP') ? 'VSTEP' : 'General',
+          description: newFolderName,
+          accentHex: palette.spineColors[folders.length % palette.spineColors.length],
+          pattern: 'stripes',
+        };
+        setFolders((prev) => [...prev, newFolder]);
+        targetFolderId = createdId;
+      }
     }
 
     const newItem: ChunkItem = {
@@ -293,6 +336,8 @@ export default function App() {
 
   const handlePracticeChunk = (id: string) => {
     setPracticeFocusId(id);
+    setPracticeSubTab('chunks');
+    setIsWidgetView(false);
     setActiveTab('practice');
   };
 
@@ -658,6 +703,28 @@ export default function App() {
     setPracticeFocusId(null);
   };
 
+  if (isWidgetView) {
+    const todayKey = getTodayDateKey();
+    const todayPracticed = practiceLog[todayKey]?.practiced ?? 0;
+    return (
+      <DailyWidgetView
+        chunks={chunks}
+        language={settings.language}
+        palette={palette}
+        speechSettings={settings}
+        todayPracticed={todayPracticed}
+        dailyPracticeGoal={settings.dailyPracticeGoal ?? 10}
+        onPracticeChunk={handlePracticeChunk}
+        onOpenFullApp={() => {
+          setIsWidgetView(false);
+          if (window.location.search) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }}
+      />
+    );
+  }
+
   return (
     <div
       style={{
@@ -788,14 +855,65 @@ export default function App() {
         )}
 
         {activeTab === 'practice' && (
-          <ChunkPracticeView
-            chunks={chunks}
-            initialChunkId={practiceFocusId}
-            language={settings.language}
-            palette={palette}
-            speechSettings={settings}
-            onRatePractice={handleRatePractice}
-          />
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div
+                style={{ backgroundColor: palette.bgSurface, borderColor: palette.border }}
+                className="inline-flex rounded-2xl border p-1 shadow-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPracticeSubTab('chunks')}
+                  style={{
+                    backgroundColor: practiceSubTab === 'chunks' ? palette.accent : 'transparent',
+                    color: practiceSubTab === 'chunks' ? palette.accentText : palette.inkMuted,
+                  }}
+                  className="rounded-xl px-4 py-1.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {settings.language === 'vi' ? 'Từ vựng (Chunks)' : 'Chunks'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPracticeSubTab('vstep')}
+                  style={{
+                    backgroundColor: practiceSubTab === 'vstep' ? palette.accent : 'transparent',
+                    color: practiceSubTab === 'vstep' ? palette.accentText : palette.inkMuted,
+                  }}
+                  className="rounded-xl px-4 py-1.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  VSTEP Speaking
+                </button>
+              </div>
+            </div>
+
+            {practiceSubTab === 'chunks' ? (
+              <ChunkPracticeView
+                chunks={chunks}
+                initialChunkId={practiceFocusId}
+                language={settings.language}
+                palette={palette}
+                speechSettings={settings}
+                onRatePractice={handleRatePractice}
+              />
+            ) : (
+              <VstepView
+                topics={vstepTopics}
+                bridgeConfig={config}
+                language={settings.language}
+                palette={palette}
+                speechSettings={settings}
+                onAddTopic={(topic) => setVstepTopics((prev) => [topic, ...prev])}
+                onUpdateTopic={(updated) =>
+                  setVstepTopics((prev) => prev.map((tp) => (tp.id === updated.id ? updated : tp)))
+                }
+                onDeleteTopic={(id) =>
+                  setVstepTopics((prev) => (prev.length > 1 ? prev.filter((tp) => tp.id !== id) : prev))
+                }
+                onSaveChunkToShelf={handleAddChunk}
+                onLogStudyMinutes={handleAddStudyMinutes}
+              />
+            )}
+          </div>
         )}
 
         {activeTab === 'progress' && (

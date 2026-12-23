@@ -106,3 +106,29 @@ export interface AppSettings {
   speechVoiceUri?: string;
   speechRate?: number;
 }
+
+export type VstepSkill = 'speaking' | 'listening' | 'reading' | 'writing';
+export type VstepPart1Key = 'personal' | 'pref' | 'past' | 'opinion' | 'future';
+
+export interface VstepQuestionItem {
+  key: VstepPart1Key;
+  labelVi: string;
+  labelEn: string;
+  question: string;
+  map: string;
+  sample: string;
+}
+
+export interface VstepTopic {
+  id: string;
+  title: string;
+  skillTag: string;
+  theme: string;
+  topic: string;
+  mainVocab: string[];
+  mainChunking: string[];
+  questions: VstepQuestionItem[];
+  sourceUrl?: string;
+  createdAt: string;
+}
+

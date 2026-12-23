@@ -977,6 +977,124 @@ function pullNotionFolders(rootRaw) {
   };
 }
 
+function readNotionPropText(prop) {
+  if (!prop) return "";
+  var t = prop.type;
+  if (t === "title") return (prop.title || []).map(function(x) { return x.plain_text || ""; }).join("").trim();
+  if (t === "rich_text") return (prop.rich_text || []).map(function(x) { return x.plain_text || ""; }).join("").trim();
+  if (t === "select") return prop.select ? String(prop.select.name || "").trim() : "";
+  if (t === "status") return prop.status ? String(prop.status.name || "").trim() : "";
+  if (t === "multi_select") return (prop.multi_select || []).map(function(x) { return x.name || ""; }).filter(Boolean).join(", ");
+  if (t === "url") return String(prop.url || "").trim();
+  return "";
+}
+
+function readNotionPropList(prop) {
+  if (!prop) return [];
+  var t = prop.type;
+  if (t === "multi_select") return (prop.multi_select || []).map(function(x) { return String(x.name || "").trim(); }).filter(Boolean);
+  if (t === "rich_text" || t === "title") {
+    var txt = readNotionPropText(prop);
+    return txt ? txt.split(/[,;|\\n]/).map(function(s) { return s.trim(); }).filter(Boolean) : [];
+  }
+  if (t === "relation") {
+    var rels = (prop.relation || []).slice(0, 25);
+    var titles = [];
+    rels.forEach(function(r) {
+      if (!r || !r.id) return;
+      try {
+        var rp = notionFetch("/pages/" + r.id, "get");
+        var rProps = rp.properties || {};
+        Object.keys(rProps).some(function(k) {
+          if (rProps[k] && rProps[k].type === "title") {
+            var name = readNotionPropText(rProps[k]);
+            if (name) titles.push(name);
+            return true;
+          }
+          return false;
+        });
+      } catch (err) {}
+    });
+    return titles;
+  }
+  return [];
+}
+
+function findPropByKey(props, keyName) {
+  if (props[keyName]) return props[keyName];
+  var target = String(keyName || "").toLowerCase();
+  var found = null;
+  Object.keys(props).some(function(k) {
+    if (k.toLowerCase() === target) {
+      found = props[k];
+      return true;
+    }
+    return false;
+  });
+  return found;
+}
+
+function pullVstepNotionPage(pageRaw) {
+  var pageId = formatNotionUuid(pageRaw);
+  if (!pageId) throw new Error("Invalid Notion page URL or ID.");
+  var page = notionFetch("/pages/" + pageId, "get");
+  var props = page.properties || {};
+  var title = "";
+  Object.keys(props).some(function(k) {
+    if (props[k] && props[k].type === "title") {
+      title = readNotionPropText(props[k]);
+      return true;
+    }
+    return false;
+  });
+
+  var defs = [
+    { key: "personal", labelVi: "Cá nhân", labelEn: "Personal", prefix: "P1_Personal" },
+    { key: "pref", labelVi: "Sở thích", labelEn: "Preference", prefix: "P1_Pref" },
+    { key: "past", labelVi: "Quá khứ", labelEn: "Past", prefix: "P1_Past" },
+    { key: "opinion", labelVi: "Quan điểm", labelEn: "Opinion", prefix: "P1_Opinion" },
+    { key: "future", labelVi: "Tương lai", labelEn: "Future", prefix: "P1_Future" }
+  ];
+
+  var questions = defs.map(function(d) {
+    return {
+      key: d.key,
+      labelVi: d.labelVi,
+      labelEn: d.labelEn,
+      question: readNotionPropText(findPropByKey(props, d.prefix + "_Q")),
+      map: readNotionPropText(findPropByKey(props, d.prefix + "_Map")),
+      sample: readNotionPropText(findPropByKey(props, d.prefix + "_Sample"))
+    };
+  }).filter(function(q) { return q.question || q.map || q.sample; });
+
+  return {
+    status: "ok",
+    pageId: pageId,
+    topic: {
+      title: title || "VSTEP Notion Topic",
+      skillTag: readNotionPropText(findPropByKey(props, "Skill")) || "Speaking",
+      theme: readNotionPropText(findPropByKey(props, "Theme")) || "General",
+      topic: readNotionPropText(findPropByKey(props, "Topic")) || title || "General",
+      mainVocab: readNotionPropList(findPropByKey(props, "Main Vocab")),
+      mainChunking: readNotionPropList(findPropByKey(props, "Main Chunking")),
+      questions: questions
+    }
+  };
+}
+
+function updateVstepNotionSample(pageRaw, propName, newValue) {
+  var pageId = formatNotionUuid(pageRaw);
+  if (!pageId) throw new Error("Invalid Notion page URL or ID.");
+  if (!propName) throw new Error("Missing property name.");
+  var safeText = String(newValue || "").slice(0, 1950);
+  var body = { properties: {} };
+  body.properties[propName] = {
+    rich_text: safeText ? [{ type: "text", text: { content: safeText } }] : []
+  };
+  notionFetch("/pages/" + pageId, "patch", body);
+  return { status: "ok", pageId: pageId, property: propName };
+}
+
 function doPost(e) {
   try {
     if (!e || !e.postData || !e.postData.contents) {
@@ -992,6 +1110,9 @@ function doPost(e) {
     }
     if (payload && payload.action === "pushNotion") {
       return jsonOut(pushNotionFolders(payload.rootPageId, payload.items || []));
+    }
+    if (payload && payload.action === "updateVstepNotionSample") {
+      return jsonOut(updateVstepNotionSample(payload.pageId, payload.propertyName, payload.value));
     }
     if (payload && payload.action === "enrichSheet") {
       return jsonOut(enrichSheetRows(payload.limit || 25, {
@@ -1010,6 +1131,9 @@ function doGet(e) {
     var action = e && e.parameter ? e.parameter.action : "";
     if (action === "pullNotion") {
       return jsonOut(pullNotionFolders(e.parameter.rootPageId || ""));
+    }
+    if (action === "pullVstepNotion") {
+      return jsonOut(pullVstepNotionPage(e.parameter.pageId || ""));
     }
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
     ensureHeaders(sheet);
@@ -1735,7 +1859,11 @@ export const PlatformBridgeView: React.FC<PlatformBridgeViewProps> = ({
       </div>
 
       {subTab === 'guide' ? (
-        <GuideAboutView language={language} palette={palette} />
+        <GuideAboutView
+          language={language}
+          palette={palette}
+          webhookUrl={config.sheetWebhookUrl}
+        />
       ) : (
         <>
           <div
