@@ -13,6 +13,7 @@ export type ChunkSortBy = 'newest' | 'az' | 'needsReview' | 'practiced';
 export type ProgressPeriod = 'week' | 'month' | 'quarter' | 'year';
 export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
 export type FolderPatternId = 'solid' | 'stripes' | 'gingham' | 'dots' | 'waves';
+export type FolderSortBy = 'newest' | 'oldest' | 'az' | 'chunks' | 'custom';
 
 export interface VocabFolder {
   id: string;
@@ -22,6 +23,7 @@ export interface VocabFolder {
   accentHex: string;
   pattern: FolderPatternId;
   coverImageUrl?: string;
+  createdAt?: number;
 }
 
 export interface ChunkItem {

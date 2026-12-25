@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
   FolderPlus,
   LayoutGrid,
   List,
@@ -20,6 +22,7 @@ import {
   ChunkItem,
   ChunkSortBy,
   FolderPatternId,
+  FolderSortBy,
   StudyPass,
   VocabFolder,
 } from '../types/vocab';
@@ -40,6 +43,18 @@ interface FoldersPageViewProps {
 }
 
 const PATTERNS: FolderPatternId[] = ['stripes', 'gingham', 'dots', 'waves', 'solid'];
+const DEFAULT_VISIBLE_FOLDERS = 7;
+
+function getFolderSortTimestamp(folder: VocabFolder, fallbackIndex: number): number {
+  if (typeof folder.createdAt === 'number' && Number.isFinite(folder.createdAt)) {
+    return folder.createdAt;
+  }
+  const match = folder.id.match(/(\d{12,})(?:-(\d+))?$/);
+  if (match) {
+    return Number(match[1]) + (match[2] ? Number(match[2]) : 0);
+  }
+  return fallbackIndex;
+}
 
 export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
   folders,
@@ -56,6 +71,8 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
   const t = TRANSLATIONS[language];
 
   const [activeTag, setActiveTag] = useState<string>('all');
+  const [folderSortBy, setFolderSortBy] = useState<FolderSortBy>('newest');
+  const [showAllFolders, setShowAllFolders] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState<string>(folders[0]?.id ?? '');
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -79,10 +96,62 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
     return Array.from(set);
   }, [folders]);
 
+  const tagFolderCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const f of folders) {
+      if (!f.tag) continue;
+      counts.set(f.tag, (counts.get(f.tag) ?? 0) + 1);
+    }
+    return counts;
+  }, [folders]);
+
+  const chunkCountByFolder = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of chunks) {
+      counts.set(c.folderId, (counts.get(c.folderId) ?? 0) + 1);
+    }
+    return counts;
+  }, [chunks]);
+
+  const folderIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    folders.forEach((f, idx) => map.set(f.id, idx));
+    return map;
+  }, [folders]);
+
   const visibleFolders = useMemo(() => {
-    if (activeTag === 'all') return folders;
-    return folders.filter((f) => f.tag === activeTag);
-  }, [folders, activeTag]);
+    const filtered = activeTag === 'all' ? folders : folders.filter((f) => f.tag === activeTag);
+    if (folderSortBy === 'custom') return filtered;
+
+    const list = [...filtered];
+    if (folderSortBy === 'newest') {
+      list.sort(
+        (a, b) =>
+          getFolderSortTimestamp(b, folderIndexMap.get(b.id) ?? 0) -
+          getFolderSortTimestamp(a, folderIndexMap.get(a.id) ?? 0)
+      );
+    } else if (folderSortBy === 'oldest') {
+      list.sort(
+        (a, b) =>
+          getFolderSortTimestamp(a, folderIndexMap.get(a.id) ?? 0) -
+          getFolderSortTimestamp(b, folderIndexMap.get(b.id) ?? 0)
+      );
+    } else if (folderSortBy === 'az') {
+      list.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (folderSortBy === 'chunks') {
+      list.sort(
+        (a, b) => (chunkCountByFolder.get(b.id) ?? 0) - (chunkCountByFolder.get(a.id) ?? 0)
+      );
+    }
+    return list;
+  }, [folders, activeTag, folderSortBy, folderIndexMap, chunkCountByFolder]);
+
+  const displayedFolders = useMemo(
+    () => (showAllFolders ? visibleFolders : visibleFolders.slice(0, DEFAULT_VISIBLE_FOLDERS)),
+    [visibleFolders, showAllFolders]
+  );
+
+  const hiddenFolderCount = Math.max(0, visibleFolders.length - displayedFolders.length);
 
   const activeFolder = useMemo(
     () => folders.find((f) => f.id === selectedFolderId) ?? visibleFolders[0] ?? folders[0],
@@ -216,12 +285,15 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
         </button>
       </div>
 
-      {/* Big Topic Tag Filter Bar */}
+      {/* Big Topic Tag Filter + Folder Sort & Display Limit Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveTag('all')}
+            onClick={() => {
+              setActiveTag('all');
+              setShowAllFolders(false);
+            }}
             style={{
               backgroundColor: activeTag === 'all' ? palette.accent : palette.bgSurface,
               color: activeTag === 'all' ? palette.accentText : palette.inkPrimary,
@@ -233,11 +305,15 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
           </button>
           {allTags.map((tag) => {
             const active = activeTag === tag;
+            const tagCount = tagFolderCounts.get(tag) ?? 0;
             return (
               <button
                 key={tag}
                 type="button"
-                onClick={() => setActiveTag(tag)}
+                onClick={() => {
+                  setActiveTag(tag);
+                  setShowAllFolders(false);
+                }}
                 style={{
                   backgroundColor: active ? palette.accent : palette.bgSurface,
                   color: active ? palette.accentText : palette.inkPrimary,
@@ -245,29 +321,69 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                 }}
                 className="min-h-[38px] rounded-xl border px-3.5 text-xs font-medium cursor-pointer"
               >
-                {tag}
+                {tag} ({tagCount})
               </button>
             );
           })}
         </div>
 
-        <span
-          className="text-xs"
-          style={{ color: palette.canvasInkMuted, textShadow: palette.canvasTextShadow }}
-        >
-          {t.foldersPage.dragHint}
-        </span>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <select
+            value={folderSortBy}
+            onChange={(e) => setFolderSortBy(e.target.value as FolderSortBy)}
+            aria-label={t.foldersPage.folderSortLabel}
+            style={{
+              backgroundColor: palette.bgSurface,
+              borderColor: palette.border,
+              color: palette.inkPrimary,
+            }}
+            className="min-h-[38px] max-w-full rounded-xl border px-3 text-xs font-medium focus:outline-none backdrop-blur-md cursor-pointer"
+          >
+            <option value="newest">
+              {t.foldersPage.folderSortLabel}: {t.foldersPage.folderSorts.newest}
+            </option>
+            <option value="oldest">
+              {t.foldersPage.folderSortLabel}: {t.foldersPage.folderSorts.oldest}
+            </option>
+            <option value="az">
+              {t.foldersPage.folderSortLabel}: {t.foldersPage.folderSorts.az}
+            </option>
+            <option value="chunks">
+              {t.foldersPage.folderSortLabel}: {t.foldersPage.folderSorts.chunks}
+            </option>
+            <option value="custom">
+              {t.foldersPage.folderSortLabel}: {t.foldersPage.folderSorts.custom}
+            </option>
+          </select>
+
+          <select
+            value={showAllFolders ? 'all' : '7'}
+            onChange={(e) => setShowAllFolders(e.target.value === 'all')}
+            aria-label="Folder display count"
+            style={{
+              backgroundColor: palette.bgSurface,
+              borderColor: palette.border,
+              color: palette.inkPrimary,
+            }}
+            className="min-h-[38px] max-w-full rounded-xl border px-3 text-xs font-medium focus:outline-none backdrop-blur-md cursor-pointer"
+          >
+            <option value="7">{t.foldersPage.folderShow7}</option>
+            <option value="all">
+              {t.foldersPage.folderShowAll} ({visibleFolders.length})
+            </option>
+          </select>
+        </div>
       </div>
 
-      {/* Clean Simple Folders Grid (Drag & Drop Reorderable) */}
+      {/* Balanced 7-Column Folders Grid (Drag & Drop Reorderable) */}
       <div
         style={{ backgroundColor: palette.bgSurface, borderColor: palette.border }}
-        className="rounded-2xl border p-5 sm:p-6 backdrop-blur-md"
+        className="rounded-2xl border p-4 sm:p-5 lg:p-6 backdrop-blur-md"
       >
-        <div className="flex flex-wrap items-start gap-6">
-          {visibleFolders.map((folder) => {
-            const realIndex = folders.findIndex((f) => f.id === folder.id);
-            const count = chunks.filter((c) => c.folderId === folder.id).length;
+        <div className="grid grid-cols-2 min-[480px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-3.5 sm:gap-4">
+          {displayedFolders.map((folder) => {
+            const realIndex = folderIndexMap.get(folder.id) ?? 0;
+            const count = chunkCountByFolder.get(folder.id) ?? 0;
             const folderColor =
               palette.spineColors[realIndex % palette.spineColors.length];
             return (
@@ -289,6 +405,7 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => {
                   if (dragIndex !== null && dragIndex !== realIndex) {
+                    setFolderSortBy('custom');
                     onReorderFolders(dragIndex, realIndex);
                   }
                   setDragIndex(null);
@@ -297,6 +414,45 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
             );
           })}
         </div>
+
+        {(visibleFolders.length > DEFAULT_VISIBLE_FOLDERS || folderSortBy === 'custom') && (
+          <div
+            className="mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-2"
+            style={{ borderColor: palette.border }}
+          >
+            <span className="text-[11px]" style={{ color: palette.inkMuted }}>
+              {t.foldersPage.dragHint}
+            </span>
+
+            {visibleFolders.length > DEFAULT_VISIBLE_FOLDERS && (
+              <button
+                type="button"
+                onClick={() => setShowAllFolders((prev) => !prev)}
+                style={{
+                  backgroundColor: palette.bgCanvas,
+                  borderColor: palette.border,
+                  color: palette.inkPrimary,
+                }}
+                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium hover:opacity-85 cursor-pointer"
+              >
+                {showAllFolders ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    <span>{t.foldersPage.collapseFolders}</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    <span>
+                      {t.foldersPage.expandMoreFolders} {hiddenFolderCount}{' '}
+                      {t.foldersPage.showingFoldersCount} ({visibleFolders.length})
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Active Folder Detail — Card Grid (Image 1 style) or Clean List */}
@@ -322,7 +478,10 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                 <button
                   type="button"
                   disabled={activeFolderIndex <= 0}
-                  onClick={() => onReorderFolders(activeFolderIndex, activeFolderIndex - 1)}
+                  onClick={() => {
+                    setFolderSortBy('custom');
+                    onReorderFolders(activeFolderIndex, activeFolderIndex - 1);
+                  }}
                   title={t.foldersPage.moveLeft}
                   className="min-h-[36px] px-2.5 text-xs disabled:opacity-30 cursor-pointer"
                 >
@@ -331,7 +490,10 @@ export const FoldersPageView: React.FC<FoldersPageViewProps> = ({
                 <button
                   type="button"
                   disabled={activeFolderIndex >= folders.length - 1}
-                  onClick={() => onReorderFolders(activeFolderIndex, activeFolderIndex + 1)}
+                  onClick={() => {
+                    setFolderSortBy('custom');
+                    onReorderFolders(activeFolderIndex, activeFolderIndex + 1);
+                  }}
                   title={t.foldersPage.moveRight}
                   className="min-h-[36px] px-2.5 text-xs disabled:opacity-30 cursor-pointer"
                 >

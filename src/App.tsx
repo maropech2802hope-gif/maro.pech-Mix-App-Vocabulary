@@ -262,6 +262,7 @@ export default function App() {
     const newFolder: VocabFolder = {
       ...folder,
       id: `folder-${Date.now()}`,
+      createdAt: folder.createdAt ?? Date.now(),
     };
     setFolders((prev) => [...prev, newFolder]);
   };
@@ -311,6 +312,7 @@ export default function App() {
           description: newFolderName,
           accentHex: palette.spineColors[folders.length % palette.spineColors.length],
           pattern: 'stripes',
+          createdAt: Date.now(),
         };
         setFolders((prev) => [...prev, newFolder]);
         targetFolderId = createdId;
@@ -445,6 +447,7 @@ export default function App() {
           description: `${folderName} · Google Sheet`,
           accentHex: palette.spineColors[nextFolders.length % palette.spineColors.length],
           pattern: 'stripes',
+          createdAt: Date.now() + idx,
         });
         folderLookup.set(folderKey, folderId);
       }
@@ -517,6 +520,7 @@ export default function App() {
           description: `${folderName} · Notion`,
           accentHex: palette.spineColors[nextFolders.length % palette.spineColors.length],
           pattern: 'waves',
+          createdAt: Date.now() + idx,
         });
         folderLookup.set(folderKey, folderId);
         createdFolders += 1;
@@ -611,6 +615,7 @@ export default function App() {
           description: item.author ? `Kindle · ${item.author}` : 'Kindle Vocabulary & Highlights',
           accentHex: palette.spineColors[nextFolders.length % palette.spineColors.length],
           pattern: 'dots',
+          createdAt: Date.now() + idx,
         };
         nextFolders.push(newFolder);
         folderLookup.set(bookKey, folderId);

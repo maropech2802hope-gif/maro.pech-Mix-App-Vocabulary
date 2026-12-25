@@ -85,17 +85,17 @@ export const FolderCardButton: React.FC<FolderCardButtonProps> = ({
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className="group relative flex flex-col items-center text-center"
+      className="group relative flex w-full min-w-0 flex-col items-center text-center"
     >
-      {/* Simple Clean Folder Silhouette inspired by Reference Image 2 */}
-      <div className="relative">
+      {/* Simple Clean Folder Silhouette filling equal grid column */}
+      <div className="relative w-full">
         <button
           type="button"
           onClick={onClick}
           style={{
             borderColor: isActive ? palette.accent : palette.border,
           }}
-          className={`relative block h-24 w-32 sm:h-28 sm:w-36 rounded-2xl border overflow-hidden transition-transform cursor-pointer ${
+          className={`relative block h-24 sm:h-[104px] lg:h-[106px] w-full rounded-2xl border overflow-hidden transition-transform cursor-pointer ${
             isActive
               ? '-translate-y-1 ring-2 ring-offset-2'
               : 'hover:-translate-y-0.5'
@@ -146,7 +146,7 @@ export const FolderCardButton: React.FC<FolderCardButtonProps> = ({
       </div>
 
       {/* Unboxed Metadata Below */}
-      <div className="mt-2 max-w-[140px]">
+      <div className="mt-2 w-full min-w-0 px-0.5">
         <div
           style={{ color: palette.inkMuted }}
           className="text-[10px] truncate"

@@ -94,6 +94,19 @@ export const TRANSLATIONS: Record<
       notionDoneLabel: string;
       shortMeaningEnLabel: string;
       fullDefEnLabel: string;
+      folderSortLabel: string;
+      folderSorts: {
+        newest: string;
+        oldest: string;
+        az: string;
+        chunks: string;
+        custom: string;
+      };
+      folderShow7: string;
+      folderShowAll: string;
+      expandMoreFolders: string;
+      collapseFolders: string;
+      showingFoldersCount: string;
     };
     practice: {
       typingMode: string;
@@ -415,6 +428,19 @@ export const TRANSLATIONS: Record<
       notionDoneLabel: 'Đã chuyển Notion',
       shortMeaningEnLabel: 'Short EN:',
       fullDefEnLabel: 'Def EN:',
+      folderSortLabel: 'Sắp xếp',
+      folderSorts: {
+        newest: 'Mới nhất',
+        oldest: 'Cũ nhất',
+        az: 'Tên A → Z',
+        chunks: 'Nhiều cụm nhất',
+        custom: 'Tùy chỉnh (kéo thả)',
+      },
+      folderShow7: '7 mới nhất (1 hàng)',
+      folderShowAll: 'Tất cả',
+      expandMoreFolders: 'Xem thêm',
+      collapseFolders: 'Thu gọn (7 gần nhất)',
+      showingFoldersCount: 'thư mục',
     },
     practice: {
       typingMode: 'Gõ từ (Việt → Anh)',
@@ -754,6 +780,19 @@ export const TRANSLATIONS: Record<
       notionDoneLabel: 'Sent to Notion',
       shortMeaningEnLabel: 'Short EN:',
       fullDefEnLabel: 'Def EN:',
+      folderSortLabel: 'Sort',
+      folderSorts: {
+        newest: 'Newest',
+        oldest: 'Oldest',
+        az: 'Name A → Z',
+        chunks: 'Most chunks',
+        custom: 'Custom (drag)',
+      },
+      folderShow7: 'Latest 7 (1 row)',
+      folderShowAll: 'All',
+      expandMoreFolders: 'Show more',
+      collapseFolders: 'Show 7 latest',
+      showingFoldersCount: 'folders',
     },
     practice: {
       typingMode: 'Type Chunk',
